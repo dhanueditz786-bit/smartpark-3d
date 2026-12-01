@@ -1,0 +1,1448 @@
+import React, { useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  CarFront, ShieldCheck, LayoutDashboard, LogOut,
+  Wallet, ParkingSquare, CheckCircle2,
+  Ticket, Plus, ScanLine, RefreshCw, LockKeyhole, History, Receipt, Car
+} from "lucide-react";
+
+const API = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
+
+async function request(path, options = {}) {
+  const token = localStorage.getItem("sp_token");
+  const response = await fetch(API + path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers
+    }
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || "Something went wrong");
+  return data;
+}
+
+const money = (amount) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency", currency: "INR"
+  }).format((amount || 0) / 100);
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [page, setPage] = useState("dashboard");
+  const [mode, setMode] = useState("login");
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [slots, setSlots] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [walkinEntries, setWalkinEntries] = useState([]);
+  const [overview, setOverview] = useState(null);
+  const [ticket, setTicket] = useState(null);
+  const [paymentTicket, setPaymentTicket] = useState(null);
+  const [showAllHistory, setShowAllHistory] = useState(false);
+  const [carFilter, setCarFilter] = useState("");
+  const [scanToken, setScanToken] = useState("");
+  const [scanAction, setScanAction] = useState("CHECK_IN");
+
+  const [form, setForm] = useState({
+    name: "", email: "", phone: "", password: ""
+  });
+
+  const [bookingForm, setBookingForm] = useState({
+    slotId: "", vehicleType: "CAR", vehicleNumber: "",
+    startTime: "", endTime: ""
+  });
+
+  const [walkinForm, setWalkinForm] = useState({
+    vehicleNumber: "",
+    customerName: "",
+    phone: "",
+    vehicleType: "CAR",
+    slotId: "",
+    hours: 1,
+    amountRupees: 50,
+    paymentMode: "CASH"
+  });
+
+  const [newSlot, setNewSlot] = useState({
+    slotNumber: "", floor: 1, vehicleType: "CAR", pricePerHour: 5000
+  });
+
+  const [scanResult, setScanResult] = useState(null);
+
+  useEffect(() => {
+    const savedWalkins = localStorage.getItem("sp_walkins");
+    if (savedWalkins) {
+      try {
+        setWalkinEntries(JSON.parse(savedWalkins));
+      } catch {
+        setWalkinEntries([]);
+      }
+    }
+  }, []);
+
+  function saveWalkins(list) {
+    setWalkinEntries(list);
+    localStorage.setItem("sp_walkins", JSON.stringify(list));
+  }
+
+  async function loadData() {
+    try {
+      const slotData = await request("/slots");
+      setSlots(slotData.slots || []);
+
+      if (user?.role === "CUSTOMER") {
+        const bookingData = await request("/bookings/mine");
+        setBookings(bookingData.bookings || []);
+      }
+
+      if (user?.role === "ADMIN") {
+        const overviewData = await request("/admin/overview");
+        setOverview(overviewData);
+
+        const bookingData = await request("/admin/bookings");
+        setBookings(bookingData.bookings || []);
+      }
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  useEffect(() => {
+    const saved = localStorage.getItem("sp_user");
+    const token = localStorage.getItem("sp_token");
+
+    if (saved && token) {
+      try {
+        setUser(JSON.parse(saved));
+      } catch {
+        localStorage.clear();
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) loadData();
+  }, [user]);
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+
+    try {
+      if (mode === "register") {
+        await request("/auth/register", {
+          method: "POST",
+          body: JSON.stringify(form)
+        });
+        setMessage("Registration successful! Now login.");
+        setMode("login");
+      } else {
+        const data = await request("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            email: form.email,
+            password: form.password
+          })
+        });
+
+        localStorage.setItem("sp_token", data.token);
+        localStorage.setItem("sp_user", JSON.stringify(data.user));
+        setUser(data.user);
+        setPage("dashboard");
+        setMessage("Welcome to SmartPark 3D!");
+      }
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem("sp_token");
+    localStorage.removeItem("sp_user");
+    setUser(null);
+    setBookings([]);
+    setPage("dashboard");
+    setTicket(null);
+    setPaymentTicket(null);
+    setShowAllHistory(false);
+    setMessage("You have logged out.");
+  }
+
+  async function createBooking(e) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+
+    try {
+      await request("/bookings", {
+        method: "POST",
+        body: JSON.stringify(bookingForm)
+      });
+
+      setMessage("Booking created! Complete payment to confirm it.");
+      setPage("bookings");
+      await loadData();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleWalkinEntry(e) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+
+    const selectedSlot = slots.find(s => String(s.id) === String(walkinForm.slotId));
+    if (!selectedSlot) {
+      setMessage("Please select a valid slot.");
+      setLoading(false);
+      return;
+    }
+
+    const now = new Date();
+    const end = new Date(now.getTime() + Number(walkinForm.hours || 1) * 60 * 60 * 1000);
+    const amountInPaise = Math.round(Number(walkinForm.amountRupees || 0) * 100);
+    const code = "SP-" + Math.floor(100000 + Math.random() * 900000);
+    const vehNo = walkinForm.vehicleNumber.trim().toUpperCase();
+
+    const newReceipt = {
+      id: "walkin-" + Date.now(),
+      bookingCode: code,
+      vehicleNumber: vehNo,
+      customerName: walkinForm.customerName.trim() || "Walk-in Customer",
+      phone: walkinForm.phone.trim(),
+      vehicleType: walkinForm.vehicleType,
+      slotId: selectedSlot.id,
+      slot: { id: selectedSlot.id, slotNumber: selectedSlot.slotNumber, floor: selectedSlot.floor },
+      startTime: now.toISOString(),
+      endTime: end.toISOString(),
+      totalAmount: amountInPaise,
+      status: "CONFIRMED",
+      qrToken: `${code}|${vehNo}|${selectedSlot.slotNumber}`,
+      payment: {
+        status: "PAID",
+        method: walkinForm.paymentMode,
+        id: "PAY-" + Date.now().toString().slice(-6)
+      },
+      isWalkin: true
+    };
+
+    try {
+      await request("/bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          slotId: selectedSlot.id,
+          vehicleType: walkinForm.vehicleType,
+          vehicleNumber: vehNo,
+          customerName: newReceipt.customerName,
+          phone: newReceipt.phone,
+          startTime: now.toISOString(),
+          endTime: end.toISOString(),
+          paymentStatus: "PAID",
+          paymentMode: walkinForm.paymentMode
+        })
+      });
+      await loadData();
+    } catch {
+      const updatedWalkins = [newReceipt, ...walkinEntries];
+      saveWalkins(updatedWalkins);
+      setSlots(prev =>
+        prev.map(s => (s.id === selectedSlot.id ? { ...s, status: "OCCUPIED" } : s))
+      );
+    }
+
+    setPaymentTicket(newReceipt);
+    setMessage(`Car ${vehNo} registered on Slot ${selectedSlot.slotNumber}. Pavti ready!`);
+    setWalkinForm({
+      vehicleNumber: "",
+      customerName: "",
+      phone: "",
+      vehicleType: "CAR",
+      slotId: "",
+      hours: 1,
+      amountRupees: 50,
+      paymentMode: "CASH"
+    });
+    setLoading(false);
+  }
+
+  function releaseWalkinSlot(entry) {
+    const updated = walkinEntries.map(item =>
+      item.id === entry.id ? { ...item, status: "COMPLETED" } : item
+    );
+    saveWalkins(updated);
+    setSlots(prev =>
+      prev.map(s => (s.id === entry.slotId ? { ...s, status: "AVAILABLE" } : s))
+    );
+    setMessage(`Car ${entry.vehicleNumber} checked out. Slot ${entry.slot?.slotNumber} is now AVAILABLE.`);
+  }
+
+  async function pay(booking) {
+    setLoading(true);
+    setMessage("");
+
+    try {
+      const order = await request("/payments/razorpay/order", {
+        method: "POST",
+        body: JSON.stringify({ bookingId: booking.id })
+      });
+
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+
+      script.onload = () => {
+        const checkout = new window.Razorpay({
+          key: order.keyId,
+          amount: order.amount,
+          currency: order.currency,
+          name: "SmartPark 3D",
+          description: `Parking ${booking.bookingCode}`,
+          order_id: order.orderId,
+
+          handler: async (response) => {
+            try {
+              await request("/payments/razorpay/verify", {
+                method: "POST",
+                body: JSON.stringify({
+                  bookingId: booking.id,
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature
+                })
+              });
+
+              setMessage("Payment successful! Booking confirmed.");
+              await loadData();
+            } catch (error) {
+              setMessage(error.message);
+            }
+          }
+        });
+
+        checkout.open();
+        setLoading(false);
+      };
+
+      script.onerror = () => {
+        setMessage("Payment gateway could not load.");
+        setLoading(false);
+      };
+
+      document.body.appendChild(script);
+    } catch (error) {
+      setMessage(error.message);
+      setLoading(false);
+    }
+  }
+
+  async function openTicket(booking) {
+    if (booking.isWalkin) {
+      setTicket(booking);
+      return;
+    }
+    try {
+      const data = await request(`/bookings/${booking.id}/ticket`);
+      setTicket(data.booking);
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  function openPaymentTicket(booking) {
+    setPaymentTicket(booking);
+  }
+
+  function printPavtiReceipt(item) {
+    if (!item) return;
+
+    const qrSvgEl = document.querySelector(".smart-pavti-card svg");
+    const qrSvgHtml = qrSvgEl ? qrSvgEl.outerHTML : "";
+    const verifyCode = item.qrToken || item.bookingCode || "";
+    const phoneNo = item.phone || item.user?.phone || "—";
+    const entryTime = new Date(item.startTime || Date.now()).toLocaleString("en-IN");
+
+    const printWin = window.open("", "_blank", "width=440,height=680");
+    if (!printWin) {
+      window.print();
+      return;
+    }
+
+    printWin.document.write(`
+      <!doctype html>
+      <html>
+        <head>
+          <title>SmartPark 3D - Pavti (${item.bookingCode || ""})</title>
+          <style>
+            * { box-sizing: border-box; font-family: Arial, sans-serif; }
+            body {
+              margin: 0;
+              padding: 20px;
+              background: #f8fafc;
+              color: #0f172a;
+              display: flex;
+              justify-content: center;
+            }
+            .receipt {
+              width: 100%;
+              max-width: 360px;
+              background: #ffffff;
+              border: 1px solid #cbd5e1;
+              border-radius: 16px;
+              padding: 20px;
+            }
+            .top {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              padding-bottom: 12px;
+              border-bottom: 1px dashed #94a3b8;
+            }
+            .brand {
+              display: flex;
+              align-items: center;
+              gap: 10px;
+            }
+            .logo {
+              width: 38px;
+              height: 38px;
+              border-radius: 10px;
+              background: #2563eb;
+              color: #ffffff;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              font-weight: 800;
+              font-size: 14px;
+            }
+            .badge {
+              font-size: 11px;
+              font-weight: 700;
+              padding: 4px 10px;
+              border-radius: 999px;
+              background: #dcfce7;
+              color: #166534;
+            }
+            .highlight {
+              display: flex;
+              justify-content: space-between;
+              gap: 12px;
+              margin-top: 14px;
+              padding: 12px;
+              border-radius: 10px;
+              background: #f1f5f9;
+            }
+            .highlight small {
+              display: block;
+              font-size: 10px;
+              color: #475569;
+              text-transform: uppercase;
+            }
+            .highlight strong {
+              font-size: 16px;
+              color: #0f172a;
+            }
+            .qr-box {
+              text-align: center;
+              margin: 16px 0;
+            }
+            .code {
+              font-weight: 700;
+              font-size: 14px;
+              margin-top: 8px;
+            }
+            .verify {
+              font-size: 11px;
+              color: #334155;
+              margin-top: 4px;
+              word-break: break-all;
+            }
+            .rows p {
+              display: flex;
+              justify-content: space-between;
+              gap: 10px;
+              margin: 8px 0;
+              font-size: 13px;
+              border-bottom: 1px solid #f1f5f9;
+              padding-bottom: 6px;
+            }
+            .rows span { color: #475569; }
+            .footer {
+              margin-top: 14px;
+              text-align: center;
+              font-size: 12px;
+              color: #15803d;
+              font-weight: 600;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="receipt">
+            <div class="top">
+              <div class="brand">
+                <div class="logo">SP</div>
+                <div>
+                  <div style="font-weight:800;font-size:15px;">SmartPark 3D</div>
+                  <div style="font-size:11px;color:#64748b;">SMART PARKING PAVTI</div>
+                </div>
+              </div>
+              <div class="badge">${item.payment?.status || "PAID"} · ${item.payment?.method || "CASH"}</div>
+            </div>
+
+            <div class="highlight">
+              <div>
+                <small>Car Number</small>
+                <strong>${item.vehicleNumber || "—"}</strong>
+              </div>
+              <div style="text-align:right;">
+                <small>Slot Number</small>
+                <strong>${item.slot?.slotNumber || "—"}</strong>
+              </div>
+            </div>
+
+            <div class="qr-box">
+              <div>${qrSvgHtml}</div>
+              <div class="code">${item.bookingCode || ""}</div>
+              <div class="verify">Verify Code: <strong>${verifyCode}</strong></div>
+            </div>
+
+            <div class="rows">
+              <p><span>Phone Number</span><strong>${phoneNo}</strong></p>
+              <p><span>Customer</span><strong>${item.customerName || item.user?.name || "Walk-in"}</strong></p>
+              <p><span>Amount Paid</span><strong>${money(item.totalAmount)}</strong></p>
+              <p><span>Entry Time</span><strong>${entryTime}</strong></p>
+            </div>
+
+            <div class="footer">Gate entry/exit ke waqt QR ya Verify Code dikhayein.</div>
+          </div>
+          <script>
+            window.onload = function () {
+              setTimeout(function () {
+                window.print();
+              }, 200);
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
+  }
+
+  async function createSlot(e) {
+    e.preventDefault();
+
+    try {
+      await request("/admin/slots", {
+        method: "POST",
+        body: JSON.stringify({
+          ...newSlot,
+          floor: Number(newSlot.floor),
+          pricePerHour: Number(newSlot.pricePerHour)
+        })
+      });
+
+      setMessage("New parking slot added.");
+      setNewSlot({
+        slotNumber: "", floor: 1, vehicleType: "CAR", pricePerHour: 5000
+      });
+      loadData();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  async function scanQR(e) {
+    e.preventDefault();
+    setScanResult(null);
+    setMessage("");
+
+    const inputToken = scanToken.trim();
+    if (!inputToken) return;
+
+    const matchedWalkin = walkinEntries.find(
+      item =>
+        (item.qrToken || "").toLowerCase() === inputToken.toLowerCase() ||
+        (item.bookingCode || "").toLowerCase() === inputToken.toLowerCase()
+    );
+
+    if (matchedWalkin) {
+      const isCheckout = scanAction === "CHECK_OUT";
+      const updatedWalkins = walkinEntries.map(item =>
+        item.id === matchedWalkin.id
+          ? {
+              ...item,
+              status: isCheckout ? "COMPLETED" : "CHECKED_IN",
+              lastScanAction: scanAction,
+              lastScanAt: new Date().toISOString()
+            }
+          : item
+      );
+      saveWalkins(updatedWalkins);
+
+      if (matchedWalkin.slotId) {
+        setSlots(prev =>
+          prev.map(s =>
+            s.id === matchedWalkin.slotId
+              ? { ...s, status: isCheckout ? "AVAILABLE" : "OCCUPIED" }
+              : s
+          )
+        );
+      }
+
+      const verifiedResult = {
+        message: isCheckout
+          ? `Check-out verified for ${matchedWalkin.vehicleNumber}. Slot freed!`
+          : `Check-in verified for ${matchedWalkin.vehicleNumber}. Ticket valid!`,
+        booking: {
+          bookingCode: matchedWalkin.bookingCode,
+          vehicleNumber: matchedWalkin.vehicleNumber,
+          customer: matchedWalkin.customerName || matchedWalkin.phone || "Walk-in Customer",
+          slot: matchedWalkin.slot?.slotNumber || "—"
+        }
+      };
+
+      setScanResult(verifiedResult);
+      setMessage(verifiedResult.message);
+      return;
+    }
+
+    try {
+      const result = await request("/security/scan", {
+        method: "POST",
+        body: JSON.stringify({
+          qrToken: inputToken,
+          action: scanAction
+        })
+      });
+      setScanResult(result);
+      setMessage(result.message);
+      await loadData();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  if (!user) {
+    return (
+      <div className="auth-screen">
+        <div className="auth-left">
+          <div className="brand">
+            <div className="brand-icon"><CarFront size={30} /></div>
+            <span>SmartPark <b>3D</b></span>
+          </div>
+
+          <div className="auth-hero">
+            <span className="eyebrow">SMART PARKING MANAGEMENT</span>
+            <h1>Parking made<br /><span>smarter.</span></h1>
+            <p>Find your space. Book your slot. Park without stress.</p>
+            <div className="hero-stats">
+              <div><b>24/7</b><small>Smart Access</small></div>
+              <div><b>3D</b><small>Parking System</small></div>
+              <div><b>QR</b><small>Digital Tickets</small></div>
+            </div>
+          </div>
+        </div>
+
+        <div className="auth-right">
+          <div className="auth-card">
+            <div className="auth-symbol"><LockKeyhole size={25} /></div>
+            <h2>{mode === "login" ? "Welcome back" : "Create account"}</h2>
+            <p>{mode === "login" ? "Login to your SmartPark account" : "Register as a new customer"}</p>
+
+            <form onSubmit={submitAuth}>
+              {mode === "register" && (
+                <>
+                  <label>Full name</label>
+                  <input required placeholder="Enter your name"
+                    value={form.name}
+                    onChange={e => setForm({ ...form, name: e.target.value })} />
+
+                  <label>Phone number</label>
+                  <input required placeholder="10 digit mobile number"
+                    value={form.phone}
+                    onChange={e => setForm({ ...form, phone: e.target.value })} />
+                </>
+              )}
+
+              <label>Email address</label>
+              <input required type="email" placeholder="you@example.com"
+                value={form.email}
+                onChange={e => setForm({ ...form, email: e.target.value })} />
+
+              <label>Password</label>
+              <input required type="password" minLength="6" placeholder="Minimum 6 characters"
+                value={form.password}
+                onChange={e => setForm({ ...form, password: e.target.value })} />
+
+              <button className="primary-btn full" disabled={loading}>
+                {loading ? "Please wait..." : mode === "login" ? "Login to account" : "Create account"}
+              </button>
+            </form>
+
+            <div className="auth-switch">
+              {mode === "login" ? "New to SmartPark?" : "Already have an account?"}
+              <button type="button" onClick={() => { setMode(mode === "login" ? "register" : "login"); setMessage(""); }}>
+                {mode === "login" ? "Create account" : "Login"}
+              </button>
+            </div>
+
+            {message && <div className="notice">{message}</div>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const availableSlots = slots.filter(s =>
+    s.status === "AVAILABLE" &&
+    s.vehicleType === bookingForm.vehicleType
+  );
+
+  const walkinAvailableSlots = slots.filter(s =>
+    s.status === "AVAILABLE" &&
+    s.vehicleType === walkinForm.vehicleType
+  );
+
+  const allCombinedBookings = user.role === "ADMIN"
+    ? [...walkinEntries, ...bookings]
+    : bookings;
+
+  const filteredBookings = allCombinedBookings.filter(b => {
+    const query = carFilter.trim().toLowerCase();
+    if (!query) return true;
+    return (
+      (b.vehicleNumber || "").toLowerCase().includes(query) ||
+      (b.phone || b.user?.phone || "").toLowerCase().includes(query) ||
+      (b.bookingCode || "").toLowerCase().includes(query) ||
+      (b.slot?.slotNumber || "").toLowerCase().includes(query)
+    );
+  });
+
+  const activeOnlyBookings = filteredBookings.filter(
+    b => b.status !== "COMPLETED" && b.status !== "CANCELLED"
+  );
+
+  const listToRender = showAllHistory ? filteredBookings : activeOnlyBookings;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-icon"><CarFront size={27} /></div>
+          <span>SmartPark <b>3D</b></span>
+        </div>
+
+        <div className="side-label">MAIN MENU</div>
+
+        <button type="button" className={page === "dashboard" ? "nav active" : "nav"}
+          onClick={() => setPage("dashboard")}>
+          <LayoutDashboard size={19} /> Dashboard
+        </button>
+
+        {user.role === "CUSTOMER" && (
+          <>
+            <button type="button" className={page === "book" ? "nav active" : "nav"}
+              onClick={() => setPage("book")}>
+              <ParkingSquare size={19} /> Book Parking
+            </button>
+            <button type="button" className={page === "bookings" ? "nav active" : "nav"}
+              onClick={() => setPage("bookings")}>
+              <Ticket size={19} /> My Bookings
+            </button>
+          </>
+        )}
+
+        {user.role === "ADMIN" && (
+          <>
+            <button type="button" className={page === "walkin" ? "nav active" : "nav"}
+              onClick={() => setPage("walkin")}>
+              <Car size={19} /> Car Entry / Pavti
+            </button>
+            <button type="button" className={page === "slots" ? "nav active" : "nav"}
+              onClick={() => setPage("slots")}>
+              <ParkingSquare size={19} /> Manage Slots
+            </button>
+            <button type="button" className={page === "bookings" ? "nav active" : "nav"}
+              onClick={() => setPage("bookings")}>
+              <Ticket size={19} /> Bookings & History
+            </button>
+          </>
+        )}
+
+        {(user.role === "SECURITY" || user.role === "ADMIN") && (
+          <button type="button" className={page === "security" ? "nav active" : "nav"}
+            onClick={() => setPage("security")}>
+            <ScanLine size={19} /> Security Scanner
+          </button>
+        )}
+
+        <div className="sidebar-bottom">
+          <div className="user-mini">
+            <div className="avatar">{user.name?.charAt(0).toUpperCase()}</div>
+            <div><b>{user.name}</b><small>{user.role}</small></div>
+          </div>
+          <button type="button" className="nav logout" onClick={logout}>
+            <LogOut size={19} /> Logout
+          </button>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div>
+            <div className="breadcrumb">SmartPark 3D / {page}</div>
+            <h2>
+              {page === "dashboard" ? "Dashboard" :
+                page === "walkin" ? "Car Entry & Payment Pavti" :
+                page === "book" ? "Book Parking" :
+                page === "bookings" ? "Bookings & All History" :
+                page === "slots" ? "Manage Parking Slots" : "Security Scanner"}
+            </h2>
+          </div>
+          <div className="top-user">
+            <div className="online-dot"></div>
+            <span>{user.role}</span>
+          </div>
+        </header>
+
+        {message && (
+          <div className="notice">
+            {message}
+            <button type="button" onClick={() => setMessage("")}>×</button>
+          </div>
+        )}
+
+        {page === "dashboard" && (
+          <>
+            <div className="welcome-banner">
+              <div>
+                <span className="eyebrow">SMART PARKING EXPERIENCE</span>
+                <h1>Hello, {user.name} 👋</h1>
+                <p>Welcome to your SmartPark 3D control center.</p>
+              </div>
+              <CarFront size={100} className="banner-car" />
+            </div>
+
+            <div className="stats-grid">
+              <div className="stat-card"><div className="stat-icon blue"><ParkingSquare /></div><small>Total Slots</small><h2>{overview?.slots ?? slots.length}</h2></div>
+              <div className="stat-card"><div className="stat-icon green"><CheckCircle2 /></div><small>Available Slots</small><h2>{slots.filter(s => s.status === "AVAILABLE").length}</h2></div>
+              <div className="stat-card"><div className="stat-icon purple"><Ticket /></div><small>{user.role === "CUSTOMER" ? "My Bookings" : "Total Entries"}</small><h2>{allCombinedBookings.length}</h2></div>
+              {user.role === "ADMIN" && (
+                <div className="stat-card">
+                  <div className="stat-icon orange"><Wallet /></div>
+                  <small>Paid Revenue</small>
+                  <h2>{money((overview?.revenue || 0) + walkinEntries.reduce((sum, w) => sum + (w.totalAmount || 0), 0))}</h2>
+                </div>
+              )}
+            </div>
+
+            {user.role === "CUSTOMER" && (
+              <div className="panel">
+                <h3>Quick Actions</h3>
+                <p>Start your parking experience.</p>
+                <button type="button" className="primary-btn" onClick={() => setPage("book")}><ParkingSquare size={18} /> Book a Parking Slot</button>
+                <button type="button" className="secondary-btn" onClick={() => setPage("bookings")}>View My Bookings</button>
+              </div>
+            )}
+
+            {user.role === "ADMIN" && (
+              <div className="panel">
+                <h3>Administrator Control Center</h3>
+                <p>Register incoming cars, issue payment pavti, and manage parking slots.</p>
+                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <button type="button" className="primary-btn" onClick={() => setPage("walkin")}><Car size={18} /> Car Entry / Pavti</button>
+                  <button type="button" className="secondary-btn" onClick={() => setPage("slots")}><Plus size={18} /> Add Parking Slot</button>
+                  <button type="button" className="secondary-btn" onClick={() => { setShowAllHistory(true); setPage("bookings"); }}><History size={18} /> All History</button>
+                </div>
+              </div>
+            )}
+
+            {user.role === "SECURITY" && (
+              <div className="panel">
+                <h3>Gate Security</h3>
+                <p>Verify customer tickets and manage entry and exit.</p>
+                <button type="button" className="primary-btn" onClick={() => setPage("security")}><ScanLine size={18} /> Open Scanner</button>
+              </div>
+            )}
+          </>
+        )}
+
+        {page === "walkin" && user.role === "ADMIN" && (
+          <>
+            <div className="panel">
+              <h3>New Car Entry & Payment Pavti</h3>
+              <p>Car number, phone number, slot number aur paise enter karke turant pavti generate karein.</p>
+
+              <form onSubmit={handleWalkinEntry} className="form-grid">
+                <div>
+                  <label>Car / Vehicle Number *</label>
+                  <input
+                    required
+                    placeholder="MH12AB1234"
+                    value={walkinForm.vehicleNumber}
+                    onChange={e => setWalkinForm({ ...walkinForm, vehicleNumber: e.target.value.toUpperCase() })}
+                  />
+                </div>
+
+                <div>
+                  <label>Phone Number *</label>
+                  <input
+                    required
+                    type="tel"
+                    placeholder="9876543210"
+                    value={walkinForm.phone}
+                    onChange={e => setWalkinForm({ ...walkinForm, phone: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label>Customer Name (Optional)</label>
+                  <input
+                    placeholder="Customer name"
+                    value={walkinForm.customerName}
+                    onChange={e => setWalkinForm({ ...walkinForm, customerName: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label>Vehicle Type</label>
+                  <select
+                    value={walkinForm.vehicleType}
+                    onChange={e => setWalkinForm({ ...walkinForm, vehicleType: e.target.value, slotId: "" })}
+                  >
+                    <option value="CAR">Car</option>
+                    <option value="BIKE">Bike</option>
+                    <option value="SUV">SUV</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label>Parking Slot Number *</label>
+                  <select
+                    required
+                    value={walkinForm.slotId}
+                    onChange={e => {
+                      const chosen = slots.find(s => String(s.id) === e.target.value);
+                      const hourlyRs = chosen ? Math.round((chosen.pricePerHour || 5000) / 100) : 50;
+                      setWalkinForm({
+                        ...walkinForm,
+                        slotId: e.target.value,
+                        amountRupees: hourlyRs * Number(walkinForm.hours || 1)
+                      });
+                    }}
+                  >
+                    <option value="">Select available slot</option>
+                    {walkinAvailableSlots.map(slot => (
+                      <option key={slot.id} value={slot.id}>
+                        {slot.slotNumber} (Floor {slot.floor}) - {money(slot.pricePerHour)}/hr
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label>Duration (Hours)</label>
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    max="72"
+                    value={walkinForm.hours}
+                    onChange={e => {
+                      const hrs = Number(e.target.value || 1);
+                      const chosen = slots.find(s => String(s.id) === String(walkinForm.slotId));
+                      const hourlyRs = chosen ? Math.round((chosen.pricePerHour || 5000) / 100) : 50;
+                      setWalkinForm({
+                        ...walkinForm,
+                        hours: hrs,
+                        amountRupees: hourlyRs * hrs
+                      });
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label>Paise / Amount (₹) *</label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={walkinForm.amountRupees}
+                    onChange={e => setWalkinForm({ ...walkinForm, amountRupees: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label>Payment Mode</label>
+                  <select
+                    value={walkinForm.paymentMode}
+                    onChange={e => setWalkinForm({ ...walkinForm, paymentMode: e.target.value })}
+                  >
+                    <option value="CASH">Cash</option>
+                    <option value="UPI">UPI / QR</option>
+                    <option value="CARD">Card</option>
+                  </select>
+                </div>
+
+                <div className="form-action" style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <button type="submit" className="primary-btn" disabled={loading || !walkinAvailableSlots.length}>
+                    <Receipt size={18} /> {loading ? "Processing..." : "Generate Pavti & Mark Slot"}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => { setShowAllHistory(true); setPage("bookings"); }}
+                  >
+                    <History size={18} /> All History
+                  </button>
+                </div>
+              </form>
+
+              {!walkinAvailableSlots.length && (
+                <p className="empty">Is vehicle type ke liye abhi koi available slot nahi hai.</p>
+              )}
+            </div>
+
+            <div className="panel">
+              <h3>Live Slot Marking (Car Numbers)</h3>
+              <div className="slot-grid">
+                {slots.map(s => {
+                  const parked = allCombinedBookings.find(
+                    b => (b.slotId === s.id || b.slot?.id === s.id || b.slot?.slotNumber === s.slotNumber) &&
+                      b.status !== "COMPLETED" && b.status !== "CANCELLED"
+                  );
+
+                  return (
+                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id}>
+                      <ParkingSquare size={22} />
+                      <b>{s.slotNumber}</b>
+                      <small>{s.vehicleType} · Floor {s.floor}</small>
+                      {parked?.vehicleNumber && (
+                        <>
+                          <small><b>Car: {parked.vehicleNumber}</b></small>
+                          {parked.phone && <small>Ph: {parked.phone}</small>}
+                        </>
+                      )}
+                      <span>{s.status}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+
+        {page === "book" && user.role === "CUSTOMER" && (
+          <div className="panel">
+            <h3>Reserve your parking space</h3>
+            <p>Select your vehicle and available parking slot.</p>
+            <form onSubmit={createBooking} className="form-grid">
+              <div>
+                <label>Vehicle type</label>
+                <select value={bookingForm.vehicleType}
+                  onChange={e => setBookingForm({ ...bookingForm, vehicleType: e.target.value, slotId: "" })}>
+                  <option value="CAR">Car</option>
+                  <option value="BIKE">Bike</option>
+                  <option value="SUV">SUV</option>
+                </select>
+              </div>
+              <div>
+                <label>Parking slot</label>
+                <select required value={bookingForm.slotId}
+                  onChange={e => setBookingForm({ ...bookingForm, slotId: e.target.value })}>
+                  <option value="">Select available slot</option>
+                  {availableSlots.map(slot => (
+                    <option key={slot.id} value={slot.id}>
+                      {slot.slotNumber} - Floor {slot.floor} - {money(slot.pricePerHour)}/hr
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label>Car / Vehicle number</label>
+                <input required placeholder="MH12AB1234"
+                  value={bookingForm.vehicleNumber}
+                  onChange={e => setBookingForm({ ...bookingForm, vehicleNumber: e.target.value.toUpperCase() })} />
+              </div>
+              <div>
+                <label>Start time</label>
+                <input required type="datetime-local"
+                  value={bookingForm.startTime}
+                  onChange={e => setBookingForm({ ...bookingForm, startTime: e.target.value })} />
+              </div>
+              <div>
+                <label>End time</label>
+                <input required type="datetime-local"
+                  value={bookingForm.endTime}
+                  onChange={e => setBookingForm({ ...bookingForm, endTime: e.target.value })} />
+              </div>
+              <div className="form-action">
+                <button type="submit" className="primary-btn" disabled={loading || !availableSlots.length}>
+                  {loading ? "Creating..." : "Confirm Booking"}
+                </button>
+              </div>
+            </form>
+            {!availableSlots.length && <p className="empty">No available slots for this vehicle type.</p>}
+          </div>
+        )}
+
+        {page === "bookings" && (
+          <div className="panel">
+            <div className="panel-heading">
+              <div>
+                <h3>
+                  {showAllHistory
+                    ? "All History (Sabhi Gaadiyon ka Record)"
+                    : user.role === "CUSTOMER"
+                      ? "My Parking Bookings"
+                      : "Active Bookings"}
+                </h3>
+                <p>Car number, phone number, slot marking, aur payment pavti dekhein.</p>
+              </div>
+
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+                <input
+                  placeholder="Search Car / Phone / Slot..."
+                  value={carFilter}
+                  onChange={e => setCarFilter(e.target.value)}
+                  style={{ minWidth: "200px" }}
+                />
+
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={loadData}
+                >
+                  <RefreshCw size={16} /> Refresh
+                </button>
+
+                <button
+                  type="button"
+                  className={showAllHistory ? "primary-btn" : "secondary-btn"}
+                  onClick={() => setShowAllHistory(prev => !prev)}
+                >
+                  <History size={16} /> {showAllHistory ? "Active Only" : "All History"}
+                </button>
+              </div>
+            </div>
+
+            {listToRender.length === 0 ? (
+              <p className="empty">No records found yet.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Receipt / ID</th>
+                      <th>Car Number</th>
+                      <th>Phone</th>
+                      <th>Slot</th>
+                      <th>Paise</th>
+                      <th>Status</th>
+                      <th>Payment</th>
+                      <th>Actions (Alag Buttons)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {listToRender.map(b => (
+                      <tr key={b.id}>
+                        <td>{b.bookingCode}</td>
+                        <td><b>{b.vehicleNumber || "—"}</b></td>
+                        <td>{b.phone || b.user?.phone || "—"}</td>
+                        <td><b>{b.slot?.slotNumber || "—"}</b></td>
+                        <td>{money(b.totalAmount)}</td>
+                        <td><span className="status">{b.status}</span></td>
+                        <td>{b.payment?.status || "PENDING"}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="small-btn"
+                              onClick={() => openTicket(b)}
+                            >
+                              QR Ticket
+                            </button>
+
+                            <button
+                              type="button"
+                              className="small-btn"
+                              onClick={() => openPaymentTicket(b)}
+                            >
+                              <Receipt size={14} style={{ marginRight: "4px", verticalAlign: "middle" }} />
+                              Pavti
+                            </button>
+
+                            {b.payment?.status !== "PAID" && user.role === "CUSTOMER" && (
+                              <button
+                                type="button"
+                                className="small-btn pay-btn"
+                                onClick={() => pay(b)}
+                              >
+                                Pay Now
+                              </button>
+                            )}
+
+                            {b.isWalkin && b.status !== "COMPLETED" && user.role === "ADMIN" && (
+                              <button
+                                type="button"
+                                className="small-btn"
+                                onClick={() => releaseWalkinSlot(b)}
+                              >
+                                Exit / Free Slot
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {page === "slots" && user.role === "ADMIN" && (
+          <>
+            <div className="panel">
+              <h3>Add New Parking Slot</h3>
+              <form onSubmit={createSlot} className="form-grid">
+                <div><label>Slot number</label><input required placeholder="A21" value={newSlot.slotNumber} onChange={e => setNewSlot({ ...newSlot, slotNumber: e.target.value })} /></div>
+                <div><label>Floor</label><input required type="number" min="1" value={newSlot.floor} onChange={e => setNewSlot({ ...newSlot, floor: e.target.value })} /></div>
+                <div><label>Vehicle type</label><select value={newSlot.vehicleType} onChange={e => setNewSlot({ ...newSlot, vehicleType: e.target.value })}><option value="CAR">Car</option><option value="BIKE">Bike</option><option value="SUV">SUV</option></select></div>
+                <div><label>Price per hour (paise)</label><input required type="number" min="100" value={newSlot.pricePerHour} onChange={e => setNewSlot({ ...newSlot, pricePerHour: e.target.value })} /></div>
+                <div className="form-action"><button type="submit" className="primary-btn"><Plus size={18} /> Add Slot</button></div>
+              </form>
+            </div>
+            <div className="panel">
+              <h3>Parking Layout</h3>
+              <div className="slot-grid">
+                {slots.map(s => {
+                  const parked = allCombinedBookings.find(
+                    b => (b.slotId === s.id || b.slot?.id === s.id || b.slot?.slotNumber === s.slotNumber) &&
+                      b.status !== "COMPLETED" && b.status !== "CANCELLED"
+                  );
+
+                  return (
+                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id}>
+                      <ParkingSquare size={22} />
+                      <b>{s.slotNumber}</b>
+                      <small>{s.vehicleType} · Floor {s.floor}</small>
+                      {parked?.vehicleNumber && (
+                        <>
+                          <small><b>Car: {parked.vehicleNumber}</b></small>
+                          {parked.phone && <small>Ph: {parked.phone}</small>}
+                        </>
+                      )}
+                      <span>{s.status}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+
+        {page === "security" && (user.role === "ADMIN" || user.role === "SECURITY") && (
+          <div className="panel scanner-panel">
+            <div className="scanner-icon"><ScanLine size={40} /></div>
+            <h3>Parking Ticket Verification</h3>
+            <p>Enter the QR token or pavti code to verify entry or exit.</p>
+            <form onSubmit={scanQR}>
+              <label>QR Token / Pavti Code</label>
+              <input required placeholder="Paste QR token or code here"
+                value={scanToken} onChange={e => setScanToken(e.target.value)} />
+              <label>Action</label>
+              <select value={scanAction} onChange={e => setScanAction(e.target.value)}>
+                <option value="CHECK_IN">Vehicle Check In</option>
+                <option value="CHECK_OUT">Vehicle Check Out</option>
+              </select>
+              <button type="submit" className="primary-btn full"><ShieldCheck size={18} /> Verify Ticket</button>
+            </form>
+            {scanResult && (
+              <div className="scan-result">
+                <CheckCircle2 size={24} />
+                <h3>{scanResult.message}</h3>
+                <p>Booking: {scanResult.booking.bookingCode}</p>
+                <p>Vehicle: {scanResult.booking.vehicleNumber}</p>
+                <p>Customer: {scanResult.booking.customer}</p>
+                <p>Slot: {scanResult.booking.slot}</p>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {ticket && (
+        <div className="modal-backdrop" onClick={() => setTicket(null)}>
+          <div className="ticket-modal" onClick={e => e.stopPropagation()}>
+            <button type="button" className="modal-close" onClick={() => setTicket(null)}>×</button>
+            <div className="ticket-brand"><CarFront /> SmartPark 3D</div>
+            <h2>Parking QR Ticket</h2>
+            <div className="ticket-qr">
+              <QRCodeSVG value={ticket.qrToken || ticket.bookingCode} size={190} />
+            </div>
+            <h3>{ticket.bookingCode}</h3>
+            <div className="ticket-details">
+              <p><span>Parking Slot</span><b>{ticket.slot?.slotNumber}</b></p>
+              <p><span>Car Number</span><b>{ticket.vehicleNumber}</b></p>
+              {ticket.phone && <p><span>Phone Number</span><b>{ticket.phone}</b></p>}
+              <p><span>Amount</span><b>{money(ticket.totalAmount)}</b></p>
+              <p><span>Booking Status</span><b>{ticket.status}</b></p>
+              <p><span>Payment</span><b>{ticket.payment?.status}</b></p>
+            </div>
+            {ticket.status !== "CONFIRMED" || ticket.payment?.status !== "PAID"
+              ? <p className="ticket-warning">Payment is pending. This ticket is not valid for entry yet.</p>
+              : <p className="ticket-success">Payment confirmed. Show this QR at the parking gate.</p>}
+            <button type="button" className="primary-btn full" onClick={() => printPavtiReceipt(ticket)}>Print / Save Ticket as PDF</button>
+          </div>
+        </div>
+      )}
+
+      {paymentTicket && (
+        <div className="modal-backdrop" onClick={() => setPaymentTicket(null)}>
+          <div
+            className="ticket-modal smart-pavti-card"
+            onClick={e => e.stopPropagation()}
+            style={{
+              maxWidth: "430px",
+              width: "100%",
+              padding: "22px",
+              borderRadius: "18px"
+            }}
+          >
+            <button type="button" className="modal-close" onClick={() => setPaymentTicket(null)}>×</button>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+                paddingBottom: "14px",
+                borderBottom: "1px dashed rgba(148, 163, 184, 0.35)"
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div
+                  style={{
+                    width: "42px",
+                    height: "42px",
+                    borderRadius: "12px",
+                    background: "linear-gradient(135deg, #2563eb, #06b6d4)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#fff"
+                  }}
+                >
+                  <CarFront size={22} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: "16px", lineHeight: 1.1 }}>
+                    SmartPark <span style={{ color: "#38bdf8" }}>3D</span>
+                  </div>
+                  <div style={{ fontSize: "11px", opacity: 0.75, letterSpacing: "0.06em" }}>
+                    SMART PARKING PAVTI
+                  </div>
+                </div>
+              </div>
+
+              <span
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: "999px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  background: "rgba(16, 185, 129, 0.16)",
+                  color: "#34d399",
+                  border: "1px solid rgba(16, 185, 129, 0.35)"
+                }}
+              >
+                {paymentTicket.payment?.status || "PAID"} · {paymentTicket.payment?.method || "CASH"}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "10px",
+                marginTop: "14px",
+                padding: "12px",
+                borderRadius: "12px",
+                background: "rgba(15, 23, 42, 0.55)",
+                border: "1px solid rgba(148, 163, 184, 0.2)"
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "11px", opacity: 0.7 }}>CAR NUMBER</div>
+                <div style={{ fontSize: "16px", fontWeight: 800, marginTop: "2px" }}>
+                  {paymentTicket.vehicleNumber || "—"}
+                </div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: "11px", opacity: 0.7 }}>SLOT NUMBER</div>
+                <div style={{ fontSize: "16px", fontWeight: 800, color: "#38bdf8", marginTop: "2px" }}>
+                  {paymentTicket.slot?.slotNumber || "—"}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ textAlign: "center", marginTop: "14px" }}>
+              <div
+                className="ticket-qr"
+                style={{
+                  display: "inline-flex",
+                  padding: "10px",
+                  borderRadius: "14px",
+                  background: "#ffffff"
+                }}
+              >
+                <QRCodeSVG
+                  value={paymentTicket.qrToken || paymentTicket.bookingCode}
+                  size={136}
+                />
+              </div>
+              <div style={{ fontWeight: 700, marginTop: "8px", fontSize: "14px" }}>
+                {paymentTicket.bookingCode}
+              </div>
+              <div style={{ fontSize: "11px", opacity: 0.75, marginTop: "2px", wordBreak: "break-all" }}>
+                Verify Code: <b>{paymentTicket.qrToken || paymentTicket.bookingCode}</b>
+              </div>
+            </div>
+
+            <div className="ticket-details" style={{ marginTop: "14px" }}>
+              <p><span>Phone Number</span><b>{paymentTicket.phone || paymentTicket.user?.phone || "—"}</b></p>
+              {paymentTicket.customerName && (
+                <p><span>Customer</span><b>{paymentTicket.customerName}</b></p>
+              )}
+              <p><span>Amount Paid</span><b>{money(paymentTicket.totalAmount)}</b></p>
+              <p><span>Entry Time</span><b>{new Date(paymentTicket.startTime || Date.now()).toLocaleString("en-IN")}</b></p>
+            </div>
+
+            <p className="ticket-success" style={{ marginTop: "10px", fontSize: "12px" }}>
+              Gate entry/exit ke waqt QR ya Verify Code scan karein.
+            </p>
+
+            <button
+              type="button"
+              className="primary-btn full"
+              onClick={() => printPavtiReceipt(paymentTicket)}
+            >
+              Print / Save Smart Pavti
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
