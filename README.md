@@ -80,7 +80,9 @@ cd android
 ./gradlew assembleDebug
 ```
 On Windows use `gradlew.bat assembleDebug`. The APK is created under `android/app/build/outputs/apk/debug/`.
-For a phone to access your backend, deploy the API and set `VITE_API_URL` to its HTTPS URL. `localhost` on a phone means the phone itself, not your laptop.
+For a phone to access your backend, deploy the API and set `VITE_API_URL` to its HTTPS URL (for example, `https://your-api.onrender.com/api`). The value may include `/api`; the frontend adds that prefix if it is omitted. Set the backend's `CLIENT_ORIGIN` to the deployed frontend origin (for example, `https://your-app.onrender.com`). Multiple frontend origins may be comma-separated. `localhost` on a phone means the phone itself, not your laptop.
+
+For Render, set the frontend's `VITE_API_URL` as a build-time environment variable and the backend's `CLIENT_ORIGIN`, `DATABASE_URL`, and `JWT_SECRET` as service environment variables. `DATABASE_URL` must be a PostgreSQL connection string, matching the Prisma schema.
 
 ## Security checklist before public launch
 - Use HTTPS and strong unique JWT_SECRET, ADMIN seed password, and database password.

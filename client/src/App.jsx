@@ -6,11 +6,14 @@ import {
   Ticket, Plus, ScanLine, RefreshCw, LockKeyhole, History, Receipt, Car
 } from "lucide-react";
 
-const API = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+const apiUrl = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:4000/api" : "/api"))
+  .replace(/\/+$/, "");
+const API = /\/api$/i.test(apiUrl) ? apiUrl : `${apiUrl}/api`;
 
 async function request(path, options = {}) {
   const token = localStorage.getItem("sp_token");
-  const response = await fetch(API + path, {
+  const response = await fetch(`${API}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -1404,7 +1407,8 @@ export default function App() {
                   display: "inline-flex",
                   padding: "10px",
                   borderRadius: "14px",
-                  background: "#ffffff"
+                  
+                background: "#ffffff"
                 }}
               >
                 <QRCodeSVG
