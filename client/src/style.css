@@ -380,18 +380,18 @@ td { padding: 15px 12px; border-bottom: 1px solid #203247; font-size: 12px; colo
     display: none !important;
   }
 
-  .app-shell > *:not(.smart-pavti-backdrop) {
+  .app-shell > *:not(.smart-Receipt-backdrop) {
     display: none !important;
   }
 
-  .smart-pavti-backdrop {
+  .smart-Receipt-backdrop {
     position: static !important;
     background: transparent !important;
     padding: 0 !important;
     display: block !important;
   }
 
-  .smart-pavti-card {
+  .smart-Receipt-card {
     position: static !important;
     transform: none !important;
     max-width: 100% !important;
@@ -402,8 +402,8 @@ td { padding: 15px 12px; border-bottom: 1px solid #203247; font-size: 12px; colo
     color: #0f172a !important;
   }
 
-  .smart-pavti-card .modal-close,
-  .smart-pavti-card button {
+  .smart-Receipt-card .modal-close,
+  .smart-Receipt-card button {
     display: none !important;
   }
 }

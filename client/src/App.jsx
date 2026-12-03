@@ -263,7 +263,7 @@ export default function App() {
     }
 
     setPaymentTicket(newReceipt);
-    setMessage(`Car ${vehNo} registered on Slot ${selectedSlot.slotNumber}. Pavti ready!`);
+    setMessage(`Car ${vehNo} registered on Slot ${selectedSlot.slotNumber}. Receipt ready!`);
     setWalkinForm({
       vehicleNumber: "",
       customerName: "",
@@ -363,10 +363,10 @@ export default function App() {
     setPaymentTicket(booking);
   }
 
-  function printPavtiReceipt(item) {
+  function printReceiptReceipt(item) {
     if (!item) return;
 
-    const qrSvgEl = document.querySelector(".smart-pavti-card svg");
+    const qrSvgEl = document.querySelector(".smart-Receipt-card svg");
     const qrSvgHtml = qrSvgEl ? qrSvgEl.outerHTML : "";
     const verifyCode = item.qrToken || item.bookingCode || "";
     const phoneNo = item.phone || item.user?.phone || "—";
@@ -382,7 +382,7 @@ export default function App() {
       <!doctype html>
       <html>
         <head>
-          <title>SmartPark 3D - Pavti (${item.bookingCode || ""})</title>
+          <title>SmartPark 3D - Receipt (${item.bookingCode || ""})</title>
           <style>
             * { box-sizing: border-box; font-family: Arial, sans-serif; }
             body {
@@ -493,7 +493,7 @@ export default function App() {
                 <div class="logo">SP</div>
                 <div>
                   <div style="font-weight:800;font-size:15px;">SmartPark 3D</div>
-                  <div style="font-size:11px;color:#64748b;">SMART PARKING PAVTI</div>
+                  <div style="font-size:11px;color:#64748b;">SMART PARKING Receipt</div>
                 </div>
               </div>
               <div class="badge">${item.payment?.status || "PAID"} · ${item.payment?.method || "CASH"}</div>
@@ -766,7 +766,7 @@ export default function App() {
           <>
             <button type="button" className={page === "walkin" ? "nav active" : "nav"}
               onClick={() => setPage("walkin")}>
-              <Car size={19} /> Car Entry / Pavti
+              <Car size={19} /> Car Entry / Receipt
             </button>
             <button type="button" className={page === "slots" ? "nav active" : "nav"}
               onClick={() => setPage("slots")}>
@@ -803,7 +803,7 @@ export default function App() {
             <div className="breadcrumb">SmartPark 3D / {page}</div>
             <h2>
               {page === "dashboard" ? "Dashboard" :
-                page === "walkin" ? "Car Entry & Payment Pavti" :
+                page === "walkin" ? "Car Entry & Payment Receipt" :
                 page === "book" ? "Book Parking" :
                 page === "bookings" ? "Bookings & All History" :
                 page === "slots" ? "Manage Parking Slots" : "Security Scanner"}
@@ -858,9 +858,9 @@ export default function App() {
             {user.role === "ADMIN" && (
               <div className="panel">
                 <h3>Administrator Control Center</h3>
-                <p>Register incoming cars, issue payment pavti, and manage parking slots.</p>
+                <p>Register incoming cars, issue payment Receipt, and manage parking slots.</p>
                 <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                  <button type="button" className="primary-btn" onClick={() => setPage("walkin")}><Car size={18} /> Car Entry / Pavti</button>
+                  <button type="button" className="primary-btn" onClick={() => setPage("walkin")}><Car size={18} /> Car Entry / Receipt</button>
                   <button type="button" className="secondary-btn" onClick={() => setPage("slots")}><Plus size={18} /> Add Parking Slot</button>
                   <button type="button" className="secondary-btn" onClick={() => { setShowAllHistory(true); setPage("bookings"); }}><History size={18} /> All History</button>
                 </div>
@@ -880,8 +880,8 @@ export default function App() {
         {page === "walkin" && user.role === "ADMIN" && (
           <>
             <div className="panel">
-              <h3>New Car Entry & Payment Pavti</h3>
-              <p>Car number, phone number, slot number aur paise enter karke turant pavti generate karein.</p>
+              <h3>New Car Entry & Payment Receipt</h3>
+              <p>Car number, phone number, slot number aur paise enter karke turant Receipt generate karein.</p>
 
               <form onSubmit={handleWalkinEntry} className="form-grid">
                 <div>
@@ -996,7 +996,7 @@ export default function App() {
 
                 <div className="form-action" style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
                   <button type="submit" className="primary-btn" disabled={loading || !walkinAvailableSlots.length}>
-                    <Receipt size={18} /> {loading ? "Processing..." : "Generate Pavti & Mark Slot"}
+                    <Receipt size={18} /> {loading ? "Processing..." : "Generate Receipt & Mark Slot"}
                   </button>
 
                   <button
@@ -1108,7 +1108,7 @@ export default function App() {
                       ? "My Parking Bookings"
                       : "Active Bookings"}
                 </h3>
-                <p>Car number, phone number, slot marking, aur payment pavti dekhein.</p>
+                <p>Car number, phone number, slot marking, aur payment Receipt dekhein.</p>
               </div>
 
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
@@ -1180,7 +1180,7 @@ export default function App() {
                               onClick={() => openPaymentTicket(b)}
                             >
                               <Receipt size={14} style={{ marginRight: "4px", verticalAlign: "middle" }} />
-                              Pavti
+                              Receipt
                             </button>
 
                             {b.payment?.status !== "PAID" && user.role === "CUSTOMER" && (
@@ -1258,9 +1258,9 @@ export default function App() {
           <div className="panel scanner-panel">
             <div className="scanner-icon"><ScanLine size={40} /></div>
             <h3>Parking Ticket Verification</h3>
-            <p>Enter the QR token or pavti code to verify entry or exit.</p>
+            <p>Enter the QR token or Receipt code to verify entry or exit.</p>
             <form onSubmit={scanQR}>
-              <label>QR Token / Pavti Code</label>
+              <label>QR Token / Receipt Code</label>
               <input required placeholder="Paste QR token or code here"
                 value={scanToken} onChange={e => setScanToken(e.target.value)} />
               <label>Action</label>
@@ -1305,7 +1305,7 @@ export default function App() {
             {ticket.status !== "CONFIRMED" || ticket.payment?.status !== "PAID"
               ? <p className="ticket-warning">Payment is pending. This ticket is not valid for entry yet.</p>
               : <p className="ticket-success">Payment confirmed. Show this QR at the parking gate.</p>}
-            <button type="button" className="primary-btn full" onClick={() => printPavtiReceipt(ticket)}>Print / Save Ticket as PDF</button>
+            <button type="button" className="primary-btn full" onClick={() => printReceiptReceipt(ticket)}>Print / Save Ticket as PDF</button>
           </div>
         </div>
       )}
@@ -1313,7 +1313,7 @@ export default function App() {
       {paymentTicket && (
         <div className="modal-backdrop" onClick={() => setPaymentTicket(null)}>
           <div
-            className="ticket-modal smart-pavti-card"
+            className="ticket-modal smart-Receipt-card"
             onClick={e => e.stopPropagation()}
             style={{
               maxWidth: "430px",
@@ -1354,7 +1354,7 @@ export default function App() {
                     SmartPark <span style={{ color: "#38bdf8" }}>3D</span>
                   </div>
                   <div style={{ fontSize: "11px", opacity: 0.75, letterSpacing: "0.06em" }}>
-                    SMART PARKING PAVTI
+                    SMART PARKING Receipt
                   </div>
                 </div>
               </div>
@@ -1440,9 +1440,9 @@ export default function App() {
             <button
               type="button"
               className="primary-btn full"
-              onClick={() => printPavtiReceipt(paymentTicket)}
+              onClick={() => printReceiptReceipt(paymentTicket)}
             >
-              Print / Save Smart Pavti
+              Print / Save Smart Receipt
             </button>
           </div>
         </div>

@@ -43,7 +43,7 @@ async function main() {
   console.log("Admin email: admin@smartpark.com");
   console.log("Admin password: Admin@123");
 }
-
+ 
 main()
   .catch((error) => {
     console.error(error);
