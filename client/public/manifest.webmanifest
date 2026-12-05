@@ -1,7 +1,9 @@
 {
   "name": "SmartPark 3D",
   "short_name": "SmartPark",
+  "description": "3D Smart Parking Management & Receipt System",
   "start_url": "/",
+  "id": "/",
   "display": "standalone",
   "background_color": "#060913",
   "theme_color": "#0ea5e9",
