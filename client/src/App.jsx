@@ -4,7 +4,7 @@ import {
   CarFront, ShieldCheck, LayoutDashboard, LogOut,
   Wallet, ParkingSquare, CheckCircle2,
   Ticket, Plus, ScanLine, RefreshCw, LockKeyhole, History, Receipt, Car,
-  Menu, X, Clock3
+  Menu, X, Clock3, Download
 } from "lucide-react";
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
@@ -32,6 +32,17 @@ const money = (amount) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency", currency: "INR"
   }).format((amount || 0) / 100);
+
+const WALKIN_VEHICLE_CATEGORIES = {
+  HATCHBACK_SEDAN: { label: "Hatchback/Sedan", hourlyRate: 40, apiType: "CAR" },
+  SUV: { label: "SUV", hourlyRate: 60, apiType: "SUV" },
+  LUXURY_SPORTS: { label: "Luxury/Sports Car", hourlyRate: 100, apiType: "CAR" },
+  EV: { label: "EV", hourlyRate: 80, apiType: "CAR" }
+};
+
+function getWalkinApiType(category) {
+  return WALKIN_VEHICLE_CATEGORIES[category]?.apiType || category;
+}
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -65,10 +76,10 @@ export default function App() {
     vehicleNumber: "",
     customerName: "",
     phone: "",
-    vehicleType: "CAR",
+    vehicleType: "HATCHBACK_SEDAN",
     slotId: "",
     hours: 1,
-    amountRupees: 50,
+    amountRupees: 40,
     paymentMode: "CASH"
   });
 
@@ -218,6 +229,7 @@ export default function App() {
       return;
     }
 
+    const selectedCategory = WALKIN_VEHICLE_CATEGORIES[walkinForm.vehicleType];
     const now = new Date();
     const end = new Date(now.getTime() + Number(walkinForm.hours || 1) * 60 * 60 * 1000);
     const amountInPaise = Math.round(Number(walkinForm.amountRupees || 0) * 100);
@@ -230,7 +242,9 @@ export default function App() {
       vehicleNumber: vehNo,
       customerName: walkinForm.customerName.trim() || "Walk-in Customer",
       phone: walkinForm.phone.trim(),
-      vehicleType: walkinForm.vehicleType,
+      vehicleType: getWalkinApiType(walkinForm.vehicleType),
+      vehicleCategory: selectedCategory?.label || walkinForm.vehicleType,
+      hourlyRateRupees: selectedCategory?.hourlyRate || 0,
       slotId: selectedSlot.id,
       slot: { id: selectedSlot.id, slotNumber: selectedSlot.slotNumber, floor: selectedSlot.floor },
       startTime: now.toISOString(),
@@ -251,7 +265,7 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({
           slotId: selectedSlot.id,
-          vehicleType: walkinForm.vehicleType,
+          vehicleType: getWalkinApiType(walkinForm.vehicleType),
           vehicleNumber: vehNo,
           customerName: newReceipt.customerName,
           phone: newReceipt.phone,
@@ -276,10 +290,10 @@ export default function App() {
       vehicleNumber: "",
       customerName: "",
       phone: "",
-      vehicleType: "CAR",
+      vehicleType: "HATCHBACK_SEDAN",
       slotId: "",
       hours: 1,
-      amountRupees: 50,
+      amountRupees: 40,
       paymentMode: "CASH"
     });
     setLoading(false);
@@ -379,6 +393,12 @@ export default function App() {
     const verifyCode = item.qrToken || item.bookingCode || "";
     const phoneNo = item.phone || item.user?.phone || "—";
     const entryTime = new Date(item.startTime || Date.now()).toLocaleString("en-IN");
+    const categoryRow = item.vehicleCategory
+      ? `<p><span>Vehicle Category</span><strong>${item.vehicleCategory}</strong></p>`
+      : "";
+    const hourlyRateRow = item.hourlyRateRupees
+      ? `<p><span>Hourly Rate</span><strong>₹${item.hourlyRateRupees}/hr</strong></p>`
+      : "";
 
     const printWin = window.open("", "_blank", "width=440,height=680");
     if (!printWin) {
@@ -527,6 +547,8 @@ export default function App() {
             <div class="rows">
               <p><span>Phone Number</span><strong>${phoneNo}</strong></p>
               <p><span>Customer</span><strong>${item.customerName || item.user?.name || "Walk-in"}</strong></p>
+              ${categoryRow}
+              ${hourlyRateRow}
               <p><span>Amount Paid</span><strong>${money(item.totalAmount)}</strong></p>
               <p><span>Entry Time</span><strong>${entryTime}</strong></p>
             </div>
@@ -718,7 +740,7 @@ export default function App() {
 
   const walkinAvailableSlots = slots.filter(s =>
     s.status === "AVAILABLE" &&
-    s.vehicleType === walkinForm.vehicleType
+    s.vehicleType === getWalkinApiType(walkinForm.vehicleType)
   );
 
   const allCombinedBookings = user.role === "ADMIN"
@@ -741,6 +763,40 @@ export default function App() {
   );
 
   const listToRender = showAllHistory ? filteredBookings : activeOnlyBookings;
+  function exportHistoryCsv() {
+    const columns = [
+      ["Receipt ID", item => item.bookingCode],
+      ["Vehicle Plate", item => item.vehicleNumber],
+      ["Vehicle Category", item => item.vehicleCategory || item.vehicleType],
+      ["Customer", item => item.customerName || item.user?.name],
+      ["Phone", item => item.phone || item.user?.phone],
+      ["Slot", item => item.slot?.slotNumber],
+      ["Status", item => item.status],
+      ["Payment", item => item.payment?.status || "PAID"],
+      ["Payment Mode", item => item.payment?.method],
+      ["Amount (INR)", item => ((item.totalAmount || 0) / 100).toFixed(2)],
+      ["Entry Time", item => item.startTime ? new Date(item.startTime).toLocaleString("en-IN") : ""],
+      ["Exit Time", item => item.endTime ? new Date(item.endTime).toLocaleString("en-IN") : ""]
+    ];
+    const encodeCell = value => {
+      const text = value == null ? "" : String(value);
+      const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safeText.replace(/"/g, '""')}"`;
+    };
+    const csv = [
+      columns.map(([label]) => encodeCell(label)).join(","),
+      ...listToRender.map(item => columns.map(([, getValue]) => encodeCell(getValue(item))).join(","))
+    ].join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `smartpark-history-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   const navigateTo = (nextPage) => {
     setPage(nextPage);
     setMobileNavOpen(false);
@@ -931,7 +987,7 @@ export default function App() {
           <>
             <div className="panel">
               <h3>New Car Entry & Payment Receipt</h3>
-              <p>Car number, phone number, slot number aur paise enter karke turant Receipt generate karein.</p>
+              <p>Vehicle, rate, duration aur payment details enter karke a digital parking pass generate karein.</p>
 
               <form onSubmit={handleWalkinEntry} className="form-grid">
                 <div>
@@ -965,15 +1021,32 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label>Vehicle Type</label>
+                  <label>Vehicle Category</label>
                   <select
                     value={walkinForm.vehicleType}
-                    onChange={e => setWalkinForm({ ...walkinForm, vehicleType: e.target.value, slotId: "" })}
+                    onChange={e => {
+                      const vehicleType = e.target.value;
+                      const rate = WALKIN_VEHICLE_CATEGORIES[vehicleType].hourlyRate;
+                      setWalkinForm({
+                        ...walkinForm,
+                        vehicleType,
+                        slotId: "",
+                        amountRupees: rate * Number(walkinForm.hours || 1)
+                      });
+                    }}
                   >
-                    <option value="CAR">Car</option>
-                    <option value="BIKE">Bike</option>
-                    <option value="SUV">SUV</option>
+                    {Object.entries(WALKIN_VEHICLE_CATEGORIES).map(([value, category]) => (
+                      <option key={value} value={value}>
+                        {category.label} — ₹{category.hourlyRate}/hr
+                      </option>
+                    ))}
                   </select>
+                </div>
+
+                <div className="rate-summary">
+                  <span>Hourly rate</span>
+                  <strong>₹{WALKIN_VEHICLE_CATEGORIES[walkinForm.vehicleType]?.hourlyRate || 0}<small> / hour</small></strong>
+                  <small>Rate calculated from vehicle category</small>
                 </div>
 
                 <div>
@@ -982,19 +1055,16 @@ export default function App() {
                     required
                     value={walkinForm.slotId}
                     onChange={e => {
-                      const chosen = slots.find(s => String(s.id) === e.target.value);
-                      const hourlyRs = chosen ? Math.round((chosen.pricePerHour || 5000) / 100) : 50;
                       setWalkinForm({
                         ...walkinForm,
                         slotId: e.target.value,
-                        amountRupees: hourlyRs * Number(walkinForm.hours || 1)
                       });
                     }}
                   >
                     <option value="">Select available slot</option>
                     {walkinAvailableSlots.map(slot => (
                       <option key={slot.id} value={slot.id}>
-                        {slot.slotNumber} (Floor {slot.floor}) - {money(slot.pricePerHour)}/hr
+                        {slot.slotNumber} (Floor {slot.floor}) - ₹{WALKIN_VEHICLE_CATEGORIES[walkinForm.vehicleType]?.hourlyRate}/hr
                       </option>
                     ))}
                   </select>
@@ -1010,19 +1080,18 @@ export default function App() {
                     value={walkinForm.hours}
                     onChange={e => {
                       const hrs = Number(e.target.value || 1);
-                      const chosen = slots.find(s => String(s.id) === String(walkinForm.slotId));
-                      const hourlyRs = chosen ? Math.round((chosen.pricePerHour || 5000) / 100) : 50;
+                      const hourlyRate = WALKIN_VEHICLE_CATEGORIES[walkinForm.vehicleType]?.hourlyRate || 0;
                       setWalkinForm({
                         ...walkinForm,
                         hours: hrs,
-                        amountRupees: hourlyRs * hrs
+                        amountRupees: hourlyRate * hrs
                       });
                     }}
                   />
                 </div>
 
                 <div>
-                  <label>Paise / Amount (₹) *</label>
+                  <label>Total Amount (₹) *</label>
                   <input
                     required
                     type="number"
@@ -1060,7 +1129,7 @@ export default function App() {
               </form>
 
               {!walkinAvailableSlots.length && (
-                <p className="empty">Is vehicle type ke liye abhi koi available slot nahi hai.</p>
+                <p className="empty">No available slots for this vehicle category.</p>
               )}
             </div>
 
@@ -1161,12 +1230,12 @@ export default function App() {
                 <p>Car number, phone number, slot marking, aur payment Receipt dekhein.</p>
               </div>
 
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+              <div className="history-tools">
                 <input
-                  placeholder="Search Car / Phone / Slot..."
+                  aria-label="Search booking history by vehicle plate, phone, receipt, or slot"
+                  placeholder="Search plate, phone, receipt, or slot..."
                   value={carFilter}
                   onChange={e => setCarFilter(e.target.value)}
-                  style={{ minWidth: "200px" }}
                 />
 
                 <button
@@ -1175,6 +1244,15 @@ export default function App() {
                   onClick={loadData}
                 >
                   <RefreshCw size={16} /> Refresh
+                </button>
+
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={exportHistoryCsv}
+                  disabled={!listToRender.length}
+                >
+                  <Download size={16} /> Export CSV
                 </button>
 
                 <button
@@ -1404,7 +1482,7 @@ export default function App() {
                     SmartPark <span style={{ color: "#38bdf8" }}>3D</span>
                   </div>
                   <div style={{ fontSize: "11px", opacity: 0.75, letterSpacing: "0.06em" }}>
-                    SMART PARKING Receipt
+                    DIGITAL PARKING PASS
                   </div>
                 </div>
               </div>
@@ -1479,6 +1557,12 @@ export default function App() {
               {paymentTicket.customerName && (
                 <p><span>Customer</span><b>{paymentTicket.customerName}</b></p>
               )}
+              {paymentTicket.vehicleCategory && (
+                <p><span>Vehicle Category</span><b>{paymentTicket.vehicleCategory}</b></p>
+              )}
+              {paymentTicket.hourlyRateRupees > 0 && (
+                <p><span>Hourly Rate</span><b>₹{paymentTicket.hourlyRateRupees}/hr</b></p>
+              )}
               <p><span>Amount Paid</span><b>{money(paymentTicket.totalAmount)}</b></p>
               <p><span>Entry Time</span><b>{new Date(paymentTicket.startTime || Date.now()).toLocaleString("en-IN")}</b></p>
             </div>
@@ -1492,7 +1576,7 @@ export default function App() {
               className="primary-btn full"
               onClick={() => printReceiptReceipt(paymentTicket)}
             >
-              Print / Save Smart Receipt
+              Print / Save Parking Pass
             </button>
           </div>
         </div>
