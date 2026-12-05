@@ -12,6 +12,9 @@ import QRCode from "qrcode";
 import { z } from "zod";
 import { prisma, safeUser } from "./lib.js";
 import { auth, allow } from "./middleware.js";
+import supportRoutes from "./routes/support.js";
+import settingsRoutes from "./routes/settings.js";
+import walkinRoutes from "./routes/walkins.js";
 
 const app = express();
 
@@ -31,6 +34,9 @@ app.use(cors({
   }
 }));
 app.use(express.json());
+app.use("/api/support", supportRoutes);
+app.use("/api/settings", settingsRoutes);
+app.use("/api/admin/walkins", walkinRoutes);
 
 const razorpay = process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
   ? new Razorpay({
@@ -409,7 +415,21 @@ app.get("/api/admin/bookings", auth, allow("ADMIN"), asyncRoute(async (req, res)
     },
     orderBy: { createdAt: "desc" }
   });
-  res.json({ bookings });
+  res.json({
+    bookings: bookings.map((booking) => ({
+      ...booking,
+      customerName: booking.customerName || booking.user.name,
+      phone: booking.customerPhone || booking.user.phone,
+      isWalkin: Boolean(booking.customerPhone),
+      payment: booking.payment
+        ? {
+            ...booking.payment,
+            method: booking.payment.provider,
+            utr: booking.payment.providerPaymentId
+          }
+        : null
+    }))
+  });
 }));
 
 app.post("/api/admin/slots", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
@@ -513,8 +533,18 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
     return res.status(400).json({ message: "Invalid ticket or payment not confirmed" });
   }
 
-  await prisma.scanLog.create({
-    data: { qrToken, action }
+  await prisma.$transaction(async (tx) => {
+    await tx.scanLog.create({ data: { qrToken, action } });
+    if (action === "CHECK_OUT") {
+      await tx.booking.update({
+        where: { id: booking.id },
+        data: { status: "COMPLETED" }
+      });
+      await tx.parkingSlot.update({
+        where: { id: booking.slotId },
+        data: { status: "AVAILABLE" }
+      });
+    }
   });
 
   res.json({
@@ -522,7 +552,7 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
     booking: {
       bookingCode: booking.bookingCode,
       vehicleNumber: booking.vehicleNumber,
-      customer: booking.user.name,
+      customer: booking.customerName || booking.user.name,
       slot: booking.slot.slotNumber
     }
   });

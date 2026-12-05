@@ -4,7 +4,7 @@ import {
   CarFront, ShieldCheck, LayoutDashboard, LogOut,
   Wallet, ParkingSquare, CheckCircle2,
   Ticket, Plus, ScanLine, RefreshCw, LockKeyhole, History, Receipt, Car,
-  Menu, X, Clock3, Download, Users, BarChart3, Activity
+  Menu, X, Clock3, Download, Users, BarChart3, Activity, MessageCircle, Send, Bot, Headphones
 } from "lucide-react";
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
@@ -44,6 +44,137 @@ function getWalkinApiType(category) {
   return WALKIN_VEHICLE_CATEGORIES[category]?.apiType || category;
 }
 
+const SUPPORT_CHIPS = [
+  "Slot Booking Help",
+  "UPI Payment & Receipt",
+  "OTP / Login Issue",
+  "Gate Exit Help",
+  "Talk to Admin"
+];
+
+function SupportChatWidget({ user }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([
+    { role: "assistant", text: "Namaste! I’m SmartPark AI Help. Tell me what you need, or choose a quick topic below." }
+  ]);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [needsHuman, setNeedsHuman] = useState(false);
+  const [ticketOpen, setTicketOpen] = useState(false);
+  const [category, setCategory] = useState("General support");
+  const [ticketForm, setTicketForm] = useState({ name: "", contact: "", message: "" });
+  const [ticketError, setTicketError] = useState("");
+
+  useEffect(() => {
+    setTicketForm(current => ({
+      ...current,
+      name: user?.name || current.name,
+      contact: user?.phone || user?.email || current.contact
+    }));
+  }, [user]);
+
+  async function sendMessage(value = draft, issueCategory = "General support") {
+    const text = value.trim();
+    if (!text || busy) return;
+    setDraft("");
+    setCategory(issueCategory);
+    setMessages(current => [...current, { role: "user", text }]);
+    setBusy(true);
+    setNeedsHuman(false);
+    try {
+      const data = await request("/support/ai-chat", {
+        method: "POST",
+        body: JSON.stringify({ message: text })
+      });
+      setMessages(current => [...current, { role: "assistant", text: data.reply }]);
+      setNeedsHuman(Boolean(data.needsHuman));
+      setTicketForm(current => ({ ...current, message: text }));
+    } catch (error) {
+      setMessages(current => [...current, { role: "assistant", text: error.message }]);
+      setNeedsHuman(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitTicket(event) {
+    event.preventDefault();
+    setBusy(true);
+    setTicketError("");
+    try {
+      const data = await request("/support", {
+        method: "POST",
+        body: JSON.stringify({ ...ticketForm, category })
+      });
+      setMessages(current => [...current, { role: "assistant", text: data.message }]);
+      setTicketOpen(false);
+      setNeedsHuman(false);
+      setTicketForm(current => ({ ...current, message: "" }));
+    } catch (error) {
+      setTicketError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="support-widget">
+      {open && (
+        <section className="support-window" aria-label="SmartPark AI Support Chat">
+          <header className="support-header">
+            <div className="support-bot-icon"><Bot size={19} /></div>
+            <div><strong>SmartPark AI Help</strong><small>Instant parking support · Hindi / English</small></div>
+            <button type="button" className="support-close" aria-label="Close support chat" onClick={() => setOpen(false)}><X size={18} /></button>
+          </header>
+          <div className="support-messages" aria-live="polite">
+            {messages.map((message, index) => (
+              <div className={`support-message ${message.role}`} key={`${message.role}-${index}`}>
+                {message.role === "assistant" && <Bot size={14} />}
+                <p>{message.text}</p>
+              </div>
+            ))}
+            {busy && <div className="support-typing">SmartPark AI is replying…</div>}
+          </div>
+          {!ticketOpen && (
+            <>
+              {messages.length === 1 && (
+                <div className="support-chips">
+                  {SUPPORT_CHIPS.map(chip => (
+                    <button type="button" key={chip} disabled={busy} onClick={() => sendMessage(chip, chip)}>{chip}</button>
+                  ))}
+                </div>
+              )}
+              {needsHuman && (
+                <button type="button" className="support-ticket-cta" onClick={() => setTicketOpen(true)}>
+                  <Headphones size={15} /> Raise Admin Ticket
+                </button>
+              )}
+              <form className="support-input-row" onSubmit={event => { event.preventDefault(); sendMessage(); }}>
+                <input aria-label="Message SmartPark AI" value={draft} onChange={event => setDraft(event.target.value)} placeholder="Ask in English, Hindi or Hinglish…" maxLength={1000} />
+                <button type="submit" aria-label="Send message" disabled={busy || !draft.trim()}><Send size={17} /></button>
+              </form>
+            </>
+          )}
+          {ticketOpen && (
+            <form className="support-ticket-form" onSubmit={submitTicket}>
+              <strong>Raise a ticket for the admin</strong>
+              <input required minLength="2" maxLength="100" aria-label="Your name" placeholder="Your name" value={ticketForm.name} onChange={event => setTicketForm({ ...ticketForm, name: event.target.value })} />
+              <input required minLength="5" maxLength="160" aria-label="Phone or email" placeholder="Phone number or email" value={ticketForm.contact} onChange={event => setTicketForm({ ...ticketForm, contact: event.target.value })} />
+              <textarea required minLength="5" maxLength="2000" aria-label="Describe the issue" placeholder="Briefly describe the issue" value={ticketForm.message} onChange={event => setTicketForm({ ...ticketForm, message: event.target.value })} />
+              {ticketError && <p className="support-error">{ticketError}</p>}
+              <div><button type="button" className="secondary-btn" onClick={() => setTicketOpen(false)}>Back to chat</button><button type="submit" className="primary-btn" disabled={busy}>Submit Ticket</button></div>
+            </form>
+          )}
+        </section>
+      )}
+      <button type="button" className="support-launcher" aria-expanded={open} aria-label={open ? "Close SmartPark AI Help" : "Open SmartPark AI Help"} onClick={() => setOpen(value => !value)}>
+        {open ? <X size={19} /> : <MessageCircle size={19} />}
+        <span>{open ? "Close Help" : "SmartPark AI Help"}</span>
+      </button>
+    </div>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [page, setPage] = useState("dashboard");
@@ -55,6 +186,12 @@ export default function App() {
   const [walkinEntries, setWalkinEntries] = useState([]);
   const [overview, setOverview] = useState(null);
   const [usersActivity, setUsersActivity] = useState({ users: [], loginLogs: [] });
+  const [supportTickets, setSupportTickets] = useState([]);
+  const [ticketResolutions, setTicketResolutions] = useState({});
+  const [upiConfig, setUpiConfig] = useState({ upiId: "9579293124@ybl", merchantName: "SmartPark 3D" });
+  const [upiDraft, setUpiDraft] = useState({ upiId: "9579293124@ybl", merchantName: "SmartPark 3D" });
+  const [pendingUpi, setPendingUpi] = useState(null);
+  const [utr, setUtr] = useState("");
   const [analyticsData, setAnalyticsData] = useState({ monthly: [], yearly: [], peakSlots: [] });
   const [analyticsYear, setAnalyticsYear] = useState(new Date().getFullYear());
   const [analyticsView, setAnalyticsView] = useState("monthly");
@@ -173,6 +310,23 @@ export default function App() {
     const timer = window.setInterval(refreshActivity, 30_000);
     return () => window.clearInterval(timer);
   }, [user, page]);
+
+  useEffect(() => {
+    if (!user || user.role !== "ADMIN" || page !== "helpline") return;
+    request("/support/admin/tickets")
+      .then(data => setSupportTickets(data.tickets || []))
+      .catch(error => setMessage(error.message));
+  }, [user, page]);
+
+  useEffect(() => {
+    if (!user || user.role !== "ADMIN") return;
+    request("/settings/upi")
+      .then(config => {
+        setUpiConfig(config);
+        setUpiDraft(config);
+      })
+      .catch(error => setMessage(error.message));
+  }, [user]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
@@ -336,26 +490,25 @@ export default function App() {
 
   async function handleWalkinEntry(e) {
     e.preventDefault();
-    setLoading(true);
     setMessage("");
 
     const selectedSlot = slots.find(s => String(s.id) === String(walkinForm.slotId));
     if (!selectedSlot) {
       setMessage("Please select a valid slot.");
-      setLoading(false);
       return;
     }
 
     const selectedCategory = WALKIN_VEHICLE_CATEGORIES[walkinForm.vehicleType];
     const now = new Date();
-    const end = new Date(now.getTime() + Number(walkinForm.hours || 1) * 60 * 60 * 1000);
-    const amountInPaise = Math.round(Number(walkinForm.amountRupees || 0) * 100);
-    const code = "SP-" + Math.floor(100000 + Math.random() * 900000);
+    const hours = Number(walkinForm.hours);
+    const amountInPaise = Math.round(Number(walkinForm.amountRupees) * 100);
+    if (!Number.isFinite(hours) || hours < 1 || hours > 72 ||
+        !Number.isSafeInteger(amountInPaise) || amountInPaise <= 0) {
+      setMessage("Enter a valid duration and amount.");
+      return;
+    }
     const vehNo = walkinForm.vehicleNumber.trim().toUpperCase();
-
-    const newReceipt = {
-      id: "walkin-" + Date.now(),
-      bookingCode: code,
+    const receiptDraft = {
       vehicleNumber: vehNo,
       customerName: walkinForm.customerName.trim() || "Walk-in Customer",
       phone: walkinForm.phone.trim(),
@@ -365,55 +518,120 @@ export default function App() {
       slotId: selectedSlot.id,
       slot: { id: selectedSlot.id, slotNumber: selectedSlot.slotNumber, floor: selectedSlot.floor },
       startTime: now.toISOString(),
-      endTime: end.toISOString(),
+      endTime: new Date(now.getTime() + hours * 60 * 60 * 1000).toISOString(),
       totalAmount: amountInPaise,
-      status: "CONFIRMED",
-      qrToken: `${code}|${vehNo}|${selectedSlot.slotNumber}`,
-      payment: {
-        status: "PAID",
-        method: walkinForm.paymentMode,
-        id: "PAY-" + Date.now().toString().slice(-6)
-      },
-      isWalkin: true
+      paymentMode: walkinForm.paymentMode
     };
 
-    try {
-      await request("/bookings", {
-        method: "POST",
-        body: JSON.stringify({
-          slotId: selectedSlot.id,
-          vehicleType: getWalkinApiType(walkinForm.vehicleType),
-          vehicleNumber: vehNo,
-          customerName: newReceipt.customerName,
-          phone: newReceipt.phone,
-          startTime: now.toISOString(),
-          endTime: end.toISOString(),
-          paymentStatus: "PAID",
-          paymentMode: walkinForm.paymentMode
-        })
+    if (walkinForm.paymentMode === "UPI") {
+      const upiParams = new URLSearchParams({
+        pa: upiConfig.upiId,
+        pn: upiConfig.merchantName,
+        am: (amountInPaise / 100).toFixed(2),
+        cu: "INR",
+        tn: vehNo
       });
-      await loadData();
-    } catch {
-      const updatedWalkins = [newReceipt, ...walkinEntries];
-      saveWalkins(updatedWalkins);
-      setSlots(prev =>
-        prev.map(s => (s.id === selectedSlot.id ? { ...s, status: "OCCUPIED" } : s))
-      );
+      setPendingUpi({
+        ...receiptDraft,
+        upiUri: `upi://pay?${upiParams.toString()}`,
+        upiMerchantName: upiConfig.merchantName
+      });
+      setUtr("");
+      return;
     }
 
-    setPaymentTicket(newReceipt);
-    setMessage(`Car ${vehNo} registered on Slot ${selectedSlot.slotNumber}. Receipt ready!`);
-    setWalkinForm({
-      vehicleNumber: "",
-      customerName: "",
-      phone: "",
-      vehicleType: "HATCHBACK_SEDAN",
-      slotId: "",
-      hours: 1,
-      amountRupees: 40,
-      paymentMode: "CASH"
-    });
-    setLoading(false);
+    await finalizeWalkin(receiptDraft, "");
+  }
+
+  async function finalizeWalkin(receiptDraft, transactionId) {
+    setLoading(true);
+    setMessage("");
+    try {
+      const data = await request("/admin/walkins", {
+        method: "POST",
+        body: JSON.stringify({
+          slotId: receiptDraft.slotId,
+          vehicleType: receiptDraft.vehicleType,
+          vehicleNumber: receiptDraft.vehicleNumber,
+          phone: receiptDraft.phone,
+          customerName: receiptDraft.customerName,
+          startTime: receiptDraft.startTime,
+          endTime: receiptDraft.endTime,
+          totalAmount: receiptDraft.totalAmount,
+          paymentMode: receiptDraft.paymentMode,
+          ...(transactionId ? { utr: transactionId } : {})
+        })
+      });
+      const newReceipt = {
+        ...receiptDraft,
+        ...data.booking,
+        payment: {
+          ...data.booking.payment,
+          method: data.booking.paymentMode,
+          utr: data.booking.payment?.providerPaymentId || ""
+        },
+        isWalkin: true
+      };
+      setPaymentTicket(newReceipt);
+      setPendingUpi(null);
+      setUtr("");
+      setMessage(`Car ${newReceipt.vehicleNumber} registered on Slot ${newReceipt.slot.slotNumber}. Receipt ready!`);
+      setWalkinForm({
+        vehicleNumber: "",
+        customerName: "",
+        phone: "",
+        vehicleType: "HATCHBACK_SEDAN",
+        slotId: "",
+        hours: 1,
+        amountRupees: 40,
+        paymentMode: "CASH"
+      });
+      await loadData();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function confirmUpiPayment() {
+    if (!/^\d{12}$/.test(utr)) {
+      setMessage("Enter the 12-digit UPI transaction ID / UTR.");
+      return;
+    }
+    if (pendingUpi) await finalizeWalkin(pendingUpi, utr);
+  }
+
+  async function saveUpiSettings(event) {
+    event.preventDefault();
+    setLoading(true);
+    setMessage("");
+    try {
+      const config = await request("/settings/upi", {
+        method: "POST",
+        body: JSON.stringify(upiDraft)
+      });
+      setUpiConfig(config);
+      setUpiDraft(config);
+      setMessage("UPI payment settings saved.");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function resolveSupportTicket(ticket) {
+    try {
+      const data = await request(`/support/admin/tickets/${ticket.id}/resolve`, {
+        method: "PATCH",
+        body: JSON.stringify({ resolution: ticketResolutions[ticket.id] || "" })
+      });
+      setSupportTickets(current => current.map(item => item.id === ticket.id ? data.ticket : item));
+      setMessage(`Ticket ${ticket.id.slice(0, 8)} marked resolved.`);
+    } catch (error) {
+      setMessage(error.message);
+    }
   }
 
   function releaseWalkinSlot(entry) {
@@ -515,6 +733,9 @@ export default function App() {
       : "";
     const hourlyRateRow = item.hourlyRateRupees
       ? `<p><span>Hourly Rate</span><strong>₹${item.hourlyRateRupees}/hr</strong></p>`
+      : "";
+    const transactionRow = item.payment?.utr
+      ? `<p><span>UPI Transaction ID / UTR</span><strong>${item.payment.utr}</strong></p>`
       : "";
 
     const printWin = window.open("", "_blank", "width=440,height=680");
@@ -667,6 +888,7 @@ export default function App() {
               ${categoryRow}
               ${hourlyRateRow}
               <p><span>Amount Paid</span><strong>${money(item.totalAmount)}</strong></p>
+              ${transactionRow}
               <p><span>Entry Time</span><strong>${entryTime}</strong></p>
             </div>
 
@@ -781,6 +1003,7 @@ export default function App() {
 
   if (!user) {
     return (
+      <>
       <div className="auth-screen">
         <div className="auth-left">
           <div className="auth-brand-row">
@@ -919,6 +1142,8 @@ export default function App() {
           </div>
         </div>
       </div>
+      <SupportChatWidget user={user} />
+      </>
     );
   }
 
@@ -1016,6 +1241,7 @@ export default function App() {
   };
 
   return (
+    <>
     <div className="app-shell">
       {mobileNavOpen && (
         <button
@@ -1076,6 +1302,10 @@ export default function App() {
               onClick={() => navigateTo("analytics")}>
               <BarChart3 size={19} /> Analytics
             </button>
+            <button type="button" className={page === "helpline" ? "nav active" : "nav"}
+              onClick={() => navigateTo("helpline")}>
+              <Headphones size={19} /> Customer Helpline
+            </button>
           </>
         )}
 
@@ -1111,7 +1341,8 @@ export default function App() {
                 page === "bookings" ? "Bookings & All History" :
                 page === "slots" ? "Manage Parking Slots" :
                 page === "users" ? "Users & Login Logs" :
-                page === "analytics" ? "Parking Analytics" : "Security Scanner"}
+                page === "analytics" ? "Parking Analytics" :
+                page === "helpline" ? "Customer Helpline" : "Security Scanner"}
             </h2>
           </div>
           <div className="topbar-actions">
@@ -1295,6 +1526,44 @@ export default function App() {
           </>
         )}
 
+        {page === "helpline" && user.role === "ADMIN" && (
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Customer Support Tickets</h3>
+                <p>Review and resolve requests submitted through SmartPark AI Help.</p>
+              </div>
+              <span className="status">{supportTickets.filter(ticket => ticket.status === "OPEN").length} open</span>
+            </div>
+            <div className="support-admin-list">
+              {supportTickets.map(ticket => (
+                <article className="support-admin-ticket" key={ticket.id}>
+                  <div className="support-admin-ticket-top">
+                    <div><strong>{ticket.category}</strong><small>{ticket.name} · {ticket.contact}</small></div>
+                    <span className={`status ${ticket.status === "RESOLVED" ? "status-paid" : "status-occupied"}`}>{ticket.status}</span>
+                  </div>
+                  <p>{ticket.message}</p>
+                  <small>Submitted {new Date(ticket.createdAt).toLocaleString("en-IN")}</small>
+                  {ticket.resolution && <div className="support-resolution"><b>Resolution:</b> {ticket.resolution}</div>}
+                  {ticket.status !== "RESOLVED" && (
+                    <div className="support-resolve-row">
+                      <input
+                        aria-label={`Resolution for ${ticket.name}`}
+                        placeholder="Optional resolution note"
+                        maxLength={1000}
+                        value={ticketResolutions[ticket.id] || ""}
+                        onChange={event => setTicketResolutions({ ...ticketResolutions, [ticket.id]: event.target.value })}
+                      />
+                      <button type="button" className="primary-btn" onClick={() => resolveSupportTicket(ticket)}>Mark Resolved</button>
+                    </div>
+                  )}
+                </article>
+              ))}
+              {!supportTickets.length && <p className="empty">No customer support tickets yet.</p>}
+            </div>
+          </section>
+        )}
+
         {page === "analytics" && user.role === "ADMIN" && (
           <>
             <section className="panel">
@@ -1366,6 +1635,16 @@ export default function App() {
 
         {page === "walkin" && user.role === "ADMIN" && (
           <>
+            <section className="panel">
+              <div className="panel-heading">
+                <div><h3>UPI Payment Settings</h3><p>Configure the merchant ID used to generate Google Pay and PhonePe QR codes.</p></div>
+              </div>
+              <form className="form-grid" onSubmit={saveUpiSettings}>
+                <div><label>UPI ID</label><input required value={upiDraft.upiId} onChange={event => setUpiDraft({ ...upiDraft, upiId: event.target.value })} placeholder="merchant@bank" /></div>
+                <div><label>Merchant Name</label><input required maxLength={80} value={upiDraft.merchantName} onChange={event => setUpiDraft({ ...upiDraft, merchantName: event.target.value })} /></div>
+                <div className="form-action"><button type="submit" className="secondary-btn" disabled={loading}>Save UPI Settings</button></div>
+              </form>
+            </section>
             <div className="panel">
               <h3>New Car Entry & Payment Receipt</h3>
               <p>Vehicle, rate, duration aur payment details enter karke a digital parking pass generate karein.</p>
@@ -1489,7 +1768,7 @@ export default function App() {
                     onChange={e => setWalkinForm({ ...walkinForm, paymentMode: e.target.value })}
                   >
                     <option value="CASH">Cash</option>
-                    <option value="UPI">UPI / QR</option>
+                    <option value="UPI">UPI / QR (GPay / PhonePe)</option>
                     <option value="CARD">Card</option>
                   </select>
                 </div>
@@ -1508,6 +1787,35 @@ export default function App() {
                   </button>
                 </div>
               </form>
+
+              {pendingUpi && (
+                <section className="upi-payment-panel">
+                  <div>
+                    <h3>Scan to pay with UPI</h3>
+                    <p>Pay ₹{(pendingUpi.totalAmount / 100).toFixed(2)} to {pendingUpi.upiMerchantName} using Google Pay, PhonePe, or another UPI app.</p>
+                    <div className="upi-badges"><span>Google Pay</span><span>PhonePe</span><span>UPI</span></div>
+                    <a className="primary-btn" href={pendingUpi.upiUri}>Pay via UPI App</a>
+                  </div>
+                  <div className="upi-qr"><QRCodeSVG value={pendingUpi.upiUri} size={190} /></div>
+                  <div className="upi-confirm">
+                    <label htmlFor="upi-utr">UPI Transaction ID / UTR (12 digits)</label>
+                    <input
+                      id="upi-utr"
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]{12}"
+                      maxLength={12}
+                      placeholder="Enter 12-digit UTR"
+                      value={utr}
+                      onChange={event => setUtr(event.target.value.replace(/\D/g, ""))}
+                    />
+                    <button type="button" className="primary-btn" disabled={loading || !/^\d{12}$/.test(utr)} onClick={confirmUpiPayment}>
+                      {loading ? "Saving payment..." : "Confirm Payment & Generate Receipt"}
+                    </button>
+                    <button type="button" className="secondary-btn" onClick={() => { setPendingUpi(null); setUtr(""); }}>Cancel UPI payment</button>
+                  </div>
+                </section>
+              )}
 
               {!walkinAvailableSlots.length && (
                 <p className="empty">No available slots for this vehicle category.</p>
@@ -1945,6 +2253,7 @@ export default function App() {
                 <p><span>Hourly Rate</span><b>₹{paymentTicket.hourlyRateRupees}/hr</b></p>
               )}
               <p><span>Amount Paid</span><b>{money(paymentTicket.totalAmount)}</b></p>
+              {paymentTicket.payment?.utr && <p><span>UPI Transaction ID / UTR</span><b>{paymentTicket.payment.utr}</b></p>}
               <p><span>Entry Time</span><b>{new Date(paymentTicket.startTime || Date.now()).toLocaleString("en-IN")}</b></p>
             </div>
 
@@ -1963,5 +2272,7 @@ export default function App() {
         </div>
       )}
     </div>
+    <SupportChatWidget user={user} />
+    </>
   );
 }

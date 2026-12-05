@@ -396,6 +396,60 @@ td .mono { font-size: 10px; color: #d9e7f5; }
 .ticket-warning { background: #302516; color: #f3cb81; }
 .ticket-success { background: #102c25; color: #78dfae; }
 
+.support-widget { position: fixed; right: 22px; bottom: 20px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.support-launcher { min-height: 48px; display: inline-flex; align-items: center; gap: 9px; padding: 0 17px; border: 1px solid #38bdf8; border-radius: 999px; background: linear-gradient(120deg, #0b2a40, #10243b); color: #d9f4ff; box-shadow: 0 12px 35px #0008, 0 0 22px #38bdf822; font-size: 12px; font-weight: 700; }
+.support-launcher:hover { border-color: #9ce4ff; transform: translateY(-1px); }
+.support-window { width: min(390px, calc(100vw - 28px)); height: min(570px, calc(100vh - 100px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #263b52; border-radius: 18px; background: #0a111e; color: #e6edf7; box-shadow: 0 24px 80px #000b; }
+.support-header { display: flex; align-items: center; gap: 10px; padding: 15px; border-bottom: 1px solid #243247; background: linear-gradient(120deg, #101c2d, #0e1726); }
+.support-bot-icon { width: 36px; height: 36px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid #1c6480; border-radius: 11px; background: #0d2b3c; color: #64d5ff; }
+.support-header > div:nth-child(2) { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.support-header strong { font-size: 13px; }
+.support-header small { color: #90a1b7; font-size: 10px; }
+.support-close { margin-left: auto; padding: 6px; border: 0; border-radius: 7px; background: transparent; color: #a7b6c8; }
+.support-messages { display: flex; flex: 1; flex-direction: column; gap: 10px; overflow-y: auto; padding: 14px; }
+.support-message { max-width: 91%; display: flex; align-items: flex-start; gap: 7px; }
+.support-message p { margin: 0; padding: 10px 12px; border: 1px solid #25354a; border-radius: 13px 13px 13px 4px; background: #111d2d; color: #d4dfec; font-size: 11px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.support-message > svg { flex: 0 0 auto; margin-top: 9px; color: #53c8f4; }
+.support-message.user { align-self: flex-end; }
+.support-message.user p { border-color: #164a67; border-radius: 13px 13px 4px 13px; background: #0b2c40; color: #e2f5ff; }
+.support-typing { color: #8193a9; font-size: 10px; }
+.support-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
+.support-chips button { padding: 7px 9px; border: 1px solid #2b4057; border-radius: 999px; background: #111d2c; color: #b7c8dc; font-size: 9px; }
+.support-chips button:hover { border-color: #38bdf8; color: #dff6ff; }
+.support-chips button:disabled { opacity: .5; cursor: wait; }
+.support-input-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid #1d2b3d; }
+.support-input-row input { min-width: 0; padding: 11px; border-radius: 10px; font-size: 11px; }
+.support-input-row button { width: 40px; height: 40px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid #1675a0; border-radius: 10px; background: #0d3a54; color: #b9edff; }
+.support-input-row button:disabled { opacity: .45; cursor: not-allowed; }
+.support-ticket-cta { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin: 0 12px 9px; padding: 9px; border: 1px solid #37604b; border-radius: 9px; background: #102a21; color: #8de7bd; font-size: 11px; font-weight: 700; }
+.support-ticket-form { display: flex; flex-direction: column; gap: 9px; padding: 12px; border-top: 1px solid #1d2b3d; }
+.support-ticket-form > strong { font-size: 12px; }
+.support-ticket-form input, .support-ticket-form textarea { padding: 10px; font-size: 11px; }
+.support-ticket-form textarea { min-height: 74px; resize: vertical; border: 1px solid #273449; border-radius: 8px; background: #080e1a; color: var(--text); }
+.support-ticket-form > div { display: flex; justify-content: space-between; gap: 8px; }
+.support-ticket-form .primary-btn, .support-ticket-form .secondary-btn { padding: 9px 10px; font-size: 10px; }
+.support-error { margin: 0; color: #f5a2a7; font-size: 10px; }
+.support-admin-list { display: grid; gap: 11px; }
+.support-admin-ticket { padding: 15px; border: 1px solid #26354a; border-radius: 11px; background: #0b1220; }
+.support-admin-ticket-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.support-admin-ticket-top > div { display: flex; flex-direction: column; gap: 5px; }
+.support-admin-ticket-top strong { font-size: 12px; }
+.support-admin-ticket-top small, .support-admin-ticket > small { color: #8292a8; font-size: 10px; }
+.support-admin-ticket > p { margin: 12px 0; color: #d0dbe8; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.support-resolve-row { display: flex; gap: 8px; margin-top: 12px; }
+.support-resolve-row input { flex: 1; min-width: 120px; padding: 9px; font-size: 11px; }
+.support-resolve-row .primary-btn { padding: 8px 11px; }
+.support-resolution { margin-top: 10px; padding: 10px; border-radius: 8px; background: #10271f; color: #b9e8d2; font-size: 11px; }
+.upi-payment-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; margin-top: 18px; padding: 18px; border: 1px solid #1d5948; border-radius: 13px; background: linear-gradient(135deg, #0d211d, #101a28); }
+.upi-payment-panel h3 { margin: 0 0 7px; font-size: 15px; }
+.upi-payment-panel p { margin: 0 0 12px; color: #a8b8c8; font-size: 11px; line-height: 1.6; }
+.upi-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.upi-badges span { padding: 5px 8px; border: 1px solid #365246; border-radius: 999px; background: #102c24; color: #9ce0c0; font-size: 9px; font-weight: 700; }
+.upi-qr { grid-column: 2; grid-row: 1 / span 2; padding: 10px; border-radius: 10px; background: #fff; line-height: 0; }
+.upi-confirm { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 10px; padding-top: 14px; border-top: 1px solid #28483f; }
+.upi-confirm label { grid-column: 1 / -1; margin: 0; }
+.upi-confirm .secondary-btn { color: #c3d1e2; background: #111b2b; border-color: #29364a; }
+
 @media (max-width: 1100px) {
   .main-area { padding-right: 24px; padding-left: 24px; }
   .stats-grid { gap: 10px; }
@@ -464,11 +518,18 @@ td .mono { font-size: 10px; color: #d9e7f5; }
   .history-tools input { width: 100%; }
   .history-tools .secondary-btn { flex: 1; }
   .welcome-banner .banner-art { pointer-events: none; }
+  .support-widget { right: 12px; bottom: 12px; }
+  .support-window { height: min(570px, calc(100dvh - 82px)); }
+  .upi-payment-panel { grid-template-columns: 1fr; }
+  .upi-qr { grid-column: 1; grid-row: auto; justify-self: center; }
+  .upi-confirm { grid-template-columns: 1fr; }
+  .upi-confirm label { grid-column: 1; }
+  .support-resolve-row { flex-direction: column; }
 }
 
 @media print {
   body { background: white; }
-  .app-shell, .modal-close, .ticket-modal .primary-btn { display: none !important; }
+  .app-shell, .support-widget, .modal-close, .ticket-modal .primary-btn { display: none !important; }
   .modal-backdrop { position: static; display: block; background: white; padding: 0; }
   .ticket-modal { margin: auto; color: #111; background: white; border: 1px solid #ddd; box-shadow: none; }
   .ticket-details, .ticket-details b { color: #111; }

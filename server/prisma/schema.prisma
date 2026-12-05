@@ -89,6 +89,8 @@ model Booking {
   slotId        String
   vehicleType   VehicleType
   vehicleNumber String
+  customerName  String?
+  customerPhone String?
   startTime     DateTime
   endTime       DateTime
   totalAmount   Int
@@ -117,4 +119,25 @@ model ScanLog {
   qrToken   String
   action    String
   scannedAt DateTime @default(now())
+}
+
+model SupportTicket {
+  id         String   @id @default(cuid())
+  name       String
+  contact    String
+  category   String
+  message    String
+  status     String   @default("OPEN")
+  resolution String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model AppSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
 }
