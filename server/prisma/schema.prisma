@@ -40,15 +40,34 @@ enum SlotStatus {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  name         String
-  email        String    @unique
-  phone        String    @unique
-  passwordHash String
-  role         Role      @default(CUSTOMER)
-  bookings     Booking[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id             String      @id @default(cuid())
+  name           String
+  email          String      @unique
+  phone          String?     @unique
+  passwordHash   String
+  resetOtp       String?
+  resetOtpExpiry DateTime?
+  role           Role        @default(CUSTOMER)
+  bookings       Booking[]
+  loginLogs      LoginLog[]
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+}
+
+model LoginLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  userName   String
+  userEmail  String
+  role       String
+  ipAddress  String
+  deviceInfo String
+  status     String
+  loginTime  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([loginTime])
+  @@index([userId, loginTime])
 }
 
 model ParkingSlot {

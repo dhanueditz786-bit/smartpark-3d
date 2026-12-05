@@ -4,7 +4,7 @@ import {
   CarFront, ShieldCheck, LayoutDashboard, LogOut,
   Wallet, ParkingSquare, CheckCircle2,
   Ticket, Plus, ScanLine, RefreshCw, LockKeyhole, History, Receipt, Car,
-  Menu, X, Clock3, Download
+  Menu, X, Clock3, Download, Users, BarChart3, Activity
 } from "lucide-react";
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
@@ -54,6 +54,10 @@ export default function App() {
   const [bookings, setBookings] = useState([]);
   const [walkinEntries, setWalkinEntries] = useState([]);
   const [overview, setOverview] = useState(null);
+  const [usersActivity, setUsersActivity] = useState({ users: [], loginLogs: [] });
+  const [analyticsData, setAnalyticsData] = useState({ monthly: [], yearly: [], peakSlots: [] });
+  const [analyticsYear, setAnalyticsYear] = useState(new Date().getFullYear());
+  const [analyticsView, setAnalyticsView] = useState("monthly");
   const [ticket, setTicket] = useState(null);
   const [paymentTicket, setPaymentTicket] = useState(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
@@ -67,6 +71,10 @@ export default function App() {
   const [form, setForm] = useState({
     name: "", email: "", phone: "", password: ""
   });
+  const [resetFlow, setResetFlow] = useState({
+    identifier: "", otp: "", newPassword: "", demoOtp: ""
+  });
+  const [resetStep, setResetStep] = useState(1);
 
   const [bookingForm, setBookingForm] = useState({
     slotId: "", vehicleType: "CAR", vehicleNumber: "",
@@ -146,6 +154,27 @@ export default function App() {
   }, [user]);
 
   useEffect(() => {
+    if (!user || user.role !== "ADMIN") return;
+    if (page === "analytics" || page === "dashboard") {
+      request(`/slots/analytics?year=${analyticsYear}`)
+        .then(setAnalyticsData)
+        .catch(error => setMessage(error.message));
+    }
+  }, [user, page, analyticsYear]);
+
+  useEffect(() => {
+    if (!user || user.role !== "ADMIN" || page !== "users") return undefined;
+    const refreshActivity = () => {
+      request("/auth/admin/users-activity")
+        .then(setUsersActivity)
+        .catch(error => setMessage(error.message));
+    };
+    refreshActivity();
+    const timer = window.setInterval(refreshActivity, 30_000);
+    return () => window.clearInterval(timer);
+  }, [user, page]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -218,6 +247,58 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function submitPasswordReset(e) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+
+    try {
+      if (resetStep === 1) {
+        const data = await request("/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ identifier: resetFlow.identifier })
+        });
+        setResetFlow({ ...resetFlow, demoOtp: data.demoOtp || "" });
+        setResetStep(2);
+        setMessage(data.message);
+      } else if (resetStep === 2) {
+        const data = await request("/auth/verify-otp", {
+          method: "POST",
+          body: JSON.stringify({
+            identifier: resetFlow.identifier,
+            otp: resetFlow.otp
+          })
+        });
+        setResetStep(3);
+        setMessage(data.message);
+      } else {
+        const data = await request("/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({
+            identifier: resetFlow.identifier,
+            otp: resetFlow.otp,
+            newPassword: resetFlow.newPassword
+          })
+        });
+        setMode("login");
+        setResetStep(1);
+        setResetFlow({ identifier: "", otp: "", newPassword: "", demoOtp: "" });
+        setMessage(data.message);
+      }
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openPasswordReset() {
+    setMode("forgot");
+    setResetStep(1);
+    setResetFlow({ identifier: "", otp: "", newPassword: "", demoOtp: "" });
+    setMessage("");
   }
 
   function logout() {
@@ -730,42 +811,106 @@ export default function App() {
         <div className="auth-right">
           <div className="auth-card">
             <div className="auth-symbol"><LockKeyhole size={25} /></div>
-            <h2>{mode === "login" ? "Welcome back" : "Create account"}</h2>
-            <p>{mode === "login" ? "Login to your SmartPark account" : "Register as a new customer"}</p>
+            <h2>{mode === "login" ? "Welcome back" : mode === "register" ? "Create account" : "Reset password"}</h2>
+            <p>{mode === "login"
+              ? "Login to your SmartPark account"
+              : mode === "register"
+                ? "Register as a new customer"
+                : `Step ${resetStep} of 3 · ${resetStep === 1 ? "Find your account" : resetStep === 2 ? "Enter your reset code" : "Choose a new password"}`}</p>
 
-            <form onSubmit={submitAuth}>
-              {mode === "register" && (
-                <>
-                  <label>Full name</label>
-                  <input required placeholder="Enter your name"
-                    value={form.name}
-                    onChange={e => setForm({ ...form, name: e.target.value })} />
+            {mode === "forgot" ? (
+              <form onSubmit={submitPasswordReset}>
+                {resetStep === 1 && (
+                  <>
+                    <label>Email or mobile number</label>
+                    <input
+                      required
+                      autoComplete="username"
+                      placeholder="you@example.com or 9876543210"
+                      value={resetFlow.identifier}
+                      onChange={e => setResetFlow({ ...resetFlow, identifier: e.target.value })}
+                    />
+                  </>
+                )}
+                {resetStep === 2 && (
+                  <>
+                    <label>6-digit code</label>
+                    <input
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      maxLength="6"
+                      placeholder="Enter your reset code"
+                      value={resetFlow.otp}
+                      onChange={e => setResetFlow({ ...resetFlow, otp: e.target.value.replace(/\D/g, "") })}
+                    />
+                    {resetFlow.demoOtp && <div className="demo-otp">Demo code: <b>{resetFlow.demoOtp}</b></div>}
+                  </>
+                )}
+                {resetStep === 3 && (
+                  <>
+                    <label>New password</label>
+                    <input
+                      required
+                      type="password"
+                      minLength="6"
+                      autoComplete="new-password"
+                      placeholder="At least 6 characters"
+                      value={resetFlow.newPassword}
+                      onChange={e => setResetFlow({ ...resetFlow, newPassword: e.target.value })}
+                    />
+                  </>
+                )}
+                <button className="primary-btn full" disabled={loading}>
+                  {loading ? "Please wait..." : resetStep === 1 ? "Send reset code" : resetStep === 2 ? "Verify code" : "Save new password"}
+                </button>
+                {resetStep > 1 && (
+                  <button type="button" className="reset-back" onClick={() => { setResetStep(resetStep - 1); setMessage(""); }}>
+                    Back
+                  </button>
+                )}
+              </form>
+            ) : (
+              <form onSubmit={submitAuth}>
+                {mode === "register" && (
+                  <>
+                    <label>Full name</label>
+                    <input required placeholder="Enter your name"
+                      value={form.name}
+                      onChange={e => setForm({ ...form, name: e.target.value })} />
 
-                  <label>Phone number</label>
-                  <input required placeholder="10 digit mobile number"
-                    value={form.phone}
-                    onChange={e => setForm({ ...form, phone: e.target.value })} />
-                </>
-              )}
+                    <label>Phone number</label>
+                    <input required placeholder="10 digit mobile number"
+                      value={form.phone}
+                      onChange={e => setForm({ ...form, phone: e.target.value })} />
+                  </>
+                )}
 
-              <label>Email address</label>
-              <input required type="email" placeholder="you@example.com"
-                value={form.email}
-                onChange={e => setForm({ ...form, email: e.target.value })} />
+                <label>Email address</label>
+                <input required type="email" placeholder="you@example.com"
+                  value={form.email}
+                  onChange={e => setForm({ ...form, email: e.target.value })} />
 
-              <label>Password</label>
-              <input required type="password" minLength="6" placeholder="Minimum 6 characters"
-                value={form.password}
-                onChange={e => setForm({ ...form, password: e.target.value })} />
+                <label>Password</label>
+                <input required type="password" minLength="6" placeholder="Minimum 6 characters"
+                  value={form.password}
+                  onChange={e => setForm({ ...form, password: e.target.value })} />
 
-              <button className="primary-btn full" disabled={loading}>
-                {loading ? "Please wait..." : mode === "login" ? "Login to account" : "Create account"}
-              </button>
-            </form>
+                {mode === "login" && (
+                  <button type="button" className="forgot-link" onClick={openPasswordReset}>Forgot password?</button>
+                )}
+                <button className="primary-btn full" disabled={loading}>
+                  {loading ? "Please wait..." : mode === "login" ? "Login to account" : "Create account"}
+                </button>
+              </form>
+            )}
 
             <div className="auth-switch">
-              {mode === "login" ? "New to SmartPark?" : "Already have an account?"}
-              <button type="button" onClick={() => { setMode(mode === "login" ? "register" : "login"); setMessage(""); }}>
+              {mode === "forgot" ? "Remembered your password?" : mode === "login" ? "New to SmartPark?" : "Already have an account?"}
+              <button type="button" onClick={() => {
+                setMode(mode === "login" ? "register" : "login");
+                setMessage("");
+              }}>
                 {mode === "login" ? "Create account" : "Login"}
               </button>
             </div>
@@ -841,6 +986,30 @@ export default function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
+  function exportAnalyticsCsv() {
+    const reportRows = analyticsView === "monthly"
+      ? analyticsData.monthly.map(item => [item.month, item.entries, (item.revenue / 100).toFixed(2)])
+      : analyticsData.yearly.map(item => [item.year, item.entries, (item.revenue / 100).toFixed(2)]);
+    const encodeCell = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const csv = [
+      ["Period", "Entries", "Paid Revenue (INR)"].map(encodeCell).join(","),
+      ...reportRows.map(row => row.map(encodeCell).join(","))
+    ].join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `smartpark-${analyticsView}-report-${analyticsYear}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  const chartRows = analyticsView === "monthly" ? analyticsData.monthly : analyticsData.yearly;
+  const maxEntries = Math.max(1, ...chartRows.map(item => item.entries || 0));
+  const maxRevenue = Math.max(1, ...chartRows.map(item => item.revenue || 0));
+  const maxMonthlyEntries = Math.max(1, ...analyticsData.monthly.map(item => item.entries || 0));
+
   const navigateTo = (nextPage) => {
     setPage(nextPage);
     setMobileNavOpen(false);
@@ -899,6 +1068,14 @@ export default function App() {
               onClick={() => navigateTo("bookings")}>
               <Ticket size={19} /> Bookings & History
             </button>
+            <button type="button" className={page === "users" ? "nav active" : "nav"}
+              onClick={() => navigateTo("users")}>
+              <Users size={19} /> Users & Login Logs
+            </button>
+            <button type="button" className={page === "analytics" ? "nav active" : "nav"}
+              onClick={() => navigateTo("analytics")}>
+              <BarChart3 size={19} /> Analytics
+            </button>
           </>
         )}
 
@@ -932,7 +1109,9 @@ export default function App() {
                 page === "walkin" ? "Car Entry & Payment Receipt" :
                 page === "book" ? "Book Parking" :
                 page === "bookings" ? "Bookings & All History" :
-                page === "slots" ? "Manage Parking Slots" : "Security Scanner"}
+                page === "slots" ? "Manage Parking Slots" :
+                page === "users" ? "Users & Login Logs" :
+                page === "analytics" ? "Parking Analytics" : "Security Scanner"}
             </h2>
           </div>
           <div className="topbar-actions">
@@ -1002,6 +1181,33 @@ export default function App() {
               )}
             </div>
 
+            {user.role === "ADMIN" && (
+              <section className="panel dashboard-analytics">
+                <div className="panel-heading">
+                  <div>
+                    <h3>Analytics Snapshot · {analyticsYear}</h3>
+                    <p>{analyticsData.monthly.reduce((sum, item) => sum + item.entries, 0).toLocaleString()} recorded check-ins this year</p>
+                  </div>
+                  <button type="button" className="secondary-btn" onClick={() => navigateTo("analytics")}>
+                    <BarChart3 size={16} /> View analytics
+                  </button>
+                </div>
+                <div className="snapshot-metrics">
+                  <div><small>Paid revenue</small><strong>{money(analyticsData.monthly.reduce((sum, item) => sum + item.revenue, 0))}</strong></div>
+                  <div><small>Most used slot</small><strong>{analyticsData.peakSlots[0]?.slotNumber || "—"}</strong></div>
+                  <div><small>Peak slot check-ins</small><strong>{analyticsData.peakSlots[0]?.entries ?? 0}</strong></div>
+                </div>
+                <div className="mini-bars" aria-label="Monthly parking check-ins">
+                  {analyticsData.monthly.map(item => (
+                    <div key={item.month} title={`${item.month}: ${item.entries} entries`}>
+                      <span style={{ height: `${Math.max(3, (item.entries / maxMonthlyEntries) * 100)}%` }} />
+                      <small>{item.month.slice(0, 1)}</small>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {user.role === "CUSTOMER" && (
               <div className="panel">
                 <h3>Quick Actions</h3>
@@ -1030,6 +1236,131 @@ export default function App() {
                 <button type="button" className="primary-btn" onClick={() => setPage("security")}><ScanLine size={18} /> Open Scanner</button>
               </div>
             )}
+          </>
+        )}
+
+        {page === "users" && user.role === "ADMIN" && (
+          <>
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h3>Registered Users</h3>
+                  <p>{usersActivity.users.length} accounts · Login activity refreshes every 30 seconds</p>
+                </div>
+                <span className="live-label"><span className="online-dot" /> LIVE</span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Total Bookings</th><th>Joined</th></tr></thead>
+                  <tbody>
+                    {usersActivity.users.map(account => (
+                      <tr key={account.id}>
+                        <td>{account.name}</td>
+                        <td>{account.email}</td>
+                        <td>{account.phone || "—"}</td>
+                        <td><span className="status">{account.role}</span></td>
+                        <td>{account.totalBookings}</td>
+                        <td>{new Date(account.createdAt).toLocaleDateString("en-IN")}</td>
+                      </tr>
+                    ))}
+                    {!usersActivity.users.length && <tr><td colSpan="6" className="empty-cell">No registered users found.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <section className="panel">
+              <div className="panel-heading">
+                <div><h3><Activity size={17} /> Login Activity Audit Log</h3><p>Most recent 500 login attempts, including failed attempts</p></div>
+              </div>
+              <div className="table-wrap">
+                <table className="activity-table">
+                  <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Login time</th><th>IP address</th><th>Device</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {usersActivity.loginLogs.map((entry, index) => (
+                      <tr key={`${entry.loginTime}-${entry.userEmail}-${index}`}>
+                        <td>{entry.userName}</td>
+                        <td>{entry.userEmail}</td>
+                        <td>{entry.role}</td>
+                        <td>{new Date(entry.loginTime).toLocaleString("en-IN")}</td>
+                        <td className="mono">{entry.ipAddress}</td>
+                        <td className="device-cell" title={entry.deviceInfo}>{entry.deviceInfo}</td>
+                        <td><span className={`status ${entry.status === "SUCCESS" ? "status-paid" : "status-occupied"}`}>{entry.status}</span></td>
+                      </tr>
+                    ))}
+                    {!usersActivity.loginLogs.length && <tr><td colSpan="7" className="empty-cell">No login attempts recorded yet.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+
+        {page === "analytics" && user.role === "ADMIN" && (
+          <>
+            <section className="panel">
+              <div className="analytics-toolbar">
+                <div>
+                  <h3>Parking Performance</h3>
+                  <p>Check-ins are based on verified gate scans; revenue includes paid bookings.</p>
+                </div>
+                <div className="analytics-controls">
+                  <select aria-label="Analytics year" value={analyticsYear} onChange={e => setAnalyticsYear(Number(e.target.value))}>
+                    {Array.from({ length: 7 }, (_, index) => new Date().getFullYear() - index).map(year => (
+                      <option key={year} value={year}>{year}</option>
+                    ))}
+                  </select>
+                  <div className="view-toggle" role="group" aria-label="Analytics period">
+                    <button type="button" className={analyticsView === "monthly" ? "selected" : ""} onClick={() => setAnalyticsView("monthly")}>Monthly</button>
+                    <button type="button" className={analyticsView === "yearly" ? "selected" : ""} onClick={() => setAnalyticsView("yearly")}>Yearly</button>
+                  </div>
+                  <button type="button" className="secondary-btn" onClick={exportAnalyticsCsv} disabled={!chartRows.length}>
+                    <Download size={16} /> Export Report CSV
+                  </button>
+                </div>
+              </div>
+              <div className="chart-grid">
+                <div className="chart-card">
+                  <h4>{analyticsView === "monthly" ? "Monthly Entries" : "Entries by Year"}</h4>
+                  <div className="chart-bars">
+                    {chartRows.map((item, index) => (
+                      <div className="chart-column" key={analyticsView === "monthly" ? item.month : item.year}>
+                        <span className="chart-value">{item.entries.toLocaleString()}</span>
+                        <div className="chart-track"><div className="chart-bar entries-bar" style={{ height: `${Math.max(3, (item.entries / maxEntries) * 100)}%` }} /></div>
+                        <span className="chart-label">{analyticsView === "monthly" ? item.month : item.year}</span>
+                      </div>
+                    ))}
+                    {!chartRows.length && <p className="empty">No entry data for this period.</p>}
+                  </div>
+                </div>
+                <div className="chart-card">
+                  <h4>{analyticsView === "monthly" ? "Monthly Paid Revenue" : "Paid Revenue by Year"}</h4>
+                  <div className="chart-bars">
+                    {chartRows.map(item => (
+                      <div className="chart-column" key={analyticsView === "monthly" ? item.month : item.year}>
+                        <span className="chart-value">{money(item.revenue)}</span>
+                        <div className="chart-track"><div className="chart-bar revenue-bar" style={{ height: `${Math.max(3, (item.revenue / maxRevenue) * 100)}%` }} /></div>
+                        <span className="chart-label">{analyticsView === "monthly" ? item.month : item.year}</span>
+                      </div>
+                    ))}
+                    {!chartRows.length && <p className="empty">No revenue data for this period.</p>}
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section className="panel">
+              <div className="panel-heading"><div><h3>Peak Slot Usage</h3><p>Most frequently checked-in parking slots across all recorded activity</p></div></div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Rank</th><th>Slot</th><th>Floor</th><th>Verified Check-ins</th></tr></thead>
+                  <tbody>
+                    {analyticsData.peakSlots.map((slot, index) => (
+                      <tr key={slot.id}><td>#{index + 1}</td><td>{slot.slotNumber}</td><td>{slot.floor}</td><td>{slot.entries}</td></tr>
+                    ))}
+                    {!analyticsData.peakSlots.length && <tr><td colSpan="4" className="empty-cell">No verified check-ins recorded yet.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </>
         )}
 

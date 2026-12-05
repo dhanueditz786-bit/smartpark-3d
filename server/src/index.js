@@ -6,6 +6,7 @@ import helmet from "helmet";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import nodemailer from "nodemailer";
 import Razorpay from "razorpay";
 import QRCode from "qrcode";
 import { z } from "zod";
@@ -35,6 +36,14 @@ const razorpay = process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
   ? new Razorpay({
       key_id: process.env.RAZORPAY_KEY_ID,
       key_secret: process.env.RAZORPAY_KEY_SECRET
+    })
+  : null;
+const mailer = process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+  ? nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: Number(process.env.SMTP_PORT || 587) === 465,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
     })
   : null;
 
@@ -70,13 +79,29 @@ app.post("/api/auth/register", asyncRoute(async (req, res) => {
 }));
 
 app.post("/api/auth/login", asyncRoute(async (req, res) => {
-  const { email, password } = req.body;
+  const body = req.body || {};
+  const email = String(body.email || "").trim().toLowerCase();
+  const password = typeof body.password === "string" ? body.password : "";
 
   const user = await prisma.user.findUnique({
-    where: { email: String(email).toLowerCase() }
+    where: { email }
   });
 
-  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+  const loginLog = await prisma.loginLog.create({
+    data: {
+      userId: user?.id || null,
+      userName: user?.name || "Unknown user",
+      userEmail: email || "Not provided",
+      role: user?.role || "UNKNOWN",
+      ipAddress: req.ip || req.socket.remoteAddress || "Unknown",
+      deviceInfo: req.get("user-agent") || "Unknown",
+      status: user && password && await bcrypt.compare(password, user.passwordHash)
+        ? "SUCCESS"
+        : "FAILED"
+    }
+  });
+
+  if (!user || loginLog.status !== "SUCCESS") {
     return res.status(401).json({ message: "Invalid email or password" });
   }
 
@@ -89,15 +114,198 @@ app.post("/api/auth/login", asyncRoute(async (req, res) => {
   res.json({ token, user: safeUser(user) });
 }));
 
+const passwordResetUser = async (identifier) => {
+  const value = String(identifier || "").trim();
+  if (!value) return null;
+  return value.includes("@")
+    ? prisma.user.findUnique({ where: { email: value.toLowerCase() } })
+    : prisma.user.findUnique({ where: { phone: value } });
+};
+
+app.post("/api/auth/forgot-password", asyncRoute(async (req, res) => {
+  const identifier = String((req.body || {}).identifier || "").trim();
+  if (!identifier) return res.status(400).json({ message: "Enter your email or phone number" });
+
+  const user = await passwordResetUser(identifier);
+  if (!user) {
+    return res.json({ message: "If an account exists, a reset code will be sent to its registered email." });
+  }
+
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { resetOtp: otp, resetOtpExpiry: new Date(Date.now() + 10 * 60 * 1000) }
+  });
+
+  if (mailer) {
+    try {
+      await mailer.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to: user.email,
+        subject: "SmartPark 3D password reset code",
+        text: `Your SmartPark 3D password reset code is ${otp}. It expires in 10 minutes.`
+      });
+    } catch (error) {
+      console.error("Password reset email delivery failed:", error);
+      return res.status(502).json({ message: "Unable to deliver the reset code right now. Please try again later." });
+    }
+    return res.json({ message: "Reset code sent to the account's registered email." });
+  }
+
+  res.json({
+    message: "Demo mode: enter this preview code to continue. It expires in 10 minutes.",
+    demoOtp: otp
+  });
+}));
+
+app.post("/api/auth/verify-otp", asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  const otp = String(body.otp || "");
+  if (!/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ message: "Enter a valid 6-digit code" });
+  }
+
+  const user = await passwordResetUser(body.identifier);
+  if (!user || user.resetOtp !== otp || !user.resetOtpExpiry ||
+      user.resetOtpExpiry.getTime() <= Date.now()) {
+    return res.status(400).json({ message: "Invalid or expired reset code" });
+  }
+
+  res.json({ message: "Code verified" });
+}));
+
+app.post("/api/auth/reset-password", asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  const otp = String(body.otp || "");
+  const { newPassword } = body;
+  if (!/^\d{6}$/.test(otp) || typeof newPassword !== "string" || newPassword.length < 6) {
+    return res.status(400).json({ message: "Enter a valid code and a password of at least 6 characters" });
+  }
+
+  const user = await passwordResetUser(body.identifier);
+  if (!user || user.resetOtp !== otp || !user.resetOtpExpiry ||
+      user.resetOtpExpiry.getTime() <= Date.now()) {
+    return res.status(400).json({ message: "Invalid or expired reset code" });
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash: await bcrypt.hash(newPassword, 12),
+      resetOtp: null,
+      resetOtpExpiry: null
+    }
+  });
+  res.json({ message: "Password updated. You can now log in." });
+}));
+
 app.get("/api/auth/me", auth, (req, res) => {
   res.json({ user: req.user });
 });
+
+app.get("/api/auth/admin/users-activity", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
+  const [users, loginLogs] = await Promise.all([
+    prisma.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        role: true,
+        createdAt: true,
+        _count: { select: { bookings: true } }
+      },
+      orderBy: { createdAt: "desc" }
+    }),
+    prisma.loginLog.findMany({
+      orderBy: { loginTime: "desc" },
+      take: 500,
+      select: {
+        userName: true,
+        userEmail: true,
+        role: true,
+        ipAddress: true,
+        deviceInfo: true,
+        status: true,
+        loginTime: true
+      }
+    })
+  ]);
+
+  res.json({
+    users: users.map(({ _count, ...user }) => ({ ...user, totalBookings: _count.bookings })),
+    loginLogs
+  });
+}));
 
 app.get("/api/slots", asyncRoute(async (req, res) => {
   const slots = await prisma.parkingSlot.findMany({
     orderBy: [{ floor: "asc" }, { slotNumber: "asc" }]
   });
   res.json({ slots });
+}));
+
+app.get("/api/slots/analytics", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
+  const year = req.query.year === undefined ? new Date().getFullYear() : Number(req.query.year);
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    return res.status(400).json({ message: "Select a valid year" });
+  }
+
+  const [checkIns, payments, bookings, slots] = await Promise.all([
+    prisma.scanLog.findMany({
+      where: { action: "CHECK_IN" },
+      select: { qrToken: true, scannedAt: true }
+    }),
+    prisma.payment.findMany({
+      where: { status: "PAID" },
+      select: { amount: true, updatedAt: true }
+    }),
+    prisma.booking.findMany({ select: { qrToken: true, slotId: true } }),
+    prisma.parkingSlot.findMany({
+      select: { id: true, slotNumber: true, floor: true }
+    })
+  ]);
+
+  const monthly = Array.from({ length: 12 }, (_, index) => ({
+    month: new Date(Date.UTC(year, index, 1)).toLocaleString("en", { month: "short", timeZone: "UTC" }),
+    entries: 0,
+    revenue: 0
+  }));
+  const yearlyMap = new Map();
+  const slotByToken = new Map(bookings.map(booking => [booking.qrToken, booking.slotId]));
+  const peakSlotCounts = new Map();
+
+  for (const checkIn of checkIns) {
+    const entryYear = checkIn.scannedAt.getUTCFullYear();
+    const yearStats = yearlyMap.get(entryYear) || { year: entryYear, entries: 0, revenue: 0 };
+    yearStats.entries += 1;
+    yearlyMap.set(entryYear, yearStats);
+    if (entryYear === year) monthly[checkIn.scannedAt.getUTCMonth()].entries += 1;
+    const slotId = slotByToken.get(checkIn.qrToken);
+    if (slotId) peakSlotCounts.set(slotId, (peakSlotCounts.get(slotId) || 0) + 1);
+  }
+
+  for (const payment of payments) {
+    const paymentYear = payment.updatedAt.getUTCFullYear();
+    const yearStats = yearlyMap.get(paymentYear) || { year: paymentYear, entries: 0, revenue: 0 };
+    yearStats.revenue += payment.amount;
+    yearlyMap.set(paymentYear, yearStats);
+    if (paymentYear === year) monthly[payment.updatedAt.getUTCMonth()].revenue += payment.amount;
+  }
+
+  const slotById = new Map(slots.map(slot => [slot.id, slot]));
+  const peakSlots = [...peakSlotCounts.entries()]
+    .map(([slotId, entries]) => ({ ...slotById.get(slotId), entries }))
+    .filter(slot => slot.id)
+    .sort((left, right) => right.entries - left.entries)
+    .slice(0, 10);
+
+  res.json({
+    year,
+    monthly,
+    yearly: [...yearlyMap.values()].sort((left, right) => left.year - right.year),
+    peakSlots
+  });
 }));
 
 app.post("/api/bookings", auth, allow("CUSTOMER"), asyncRoute(async (req, res) => {
@@ -172,13 +380,6 @@ app.get("/api/bookings/:id/ticket", auth, asyncRoute(async (req, res) => {
 }));
 
 app.get("/api/admin/overview", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
-  app.get("/api/admin/bookings", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
-  const bookings = await prisma.booking.findMany({
-    include: { user: true, slot: true, payment: true },
-    orderBy: { createdAt: "desc" }
-  });
-  res.json({ bookings });
-}));
   const [users, bookings, slots, paid] = await Promise.all([
     prisma.user.count(),
     prisma.booking.count(),
@@ -195,6 +396,20 @@ app.get("/api/admin/overview", auth, allow("ADMIN"), asyncRoute(async (req, res)
     slots,
     revenue: paid._sum.amount || 0
   });
+}));
+
+app.get("/api/admin/bookings", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
+  const bookings = await prisma.booking.findMany({
+    include: {
+      user: {
+        select: { id: true, name: true, email: true, phone: true, role: true, createdAt: true }
+      },
+      slot: true,
+      payment: true
+    },
+    orderBy: { createdAt: "desc" }
+  });
+  res.json({ bookings });
 }));
 
 app.post("/api/admin/slots", auth, allow("ADMIN"), asyncRoute(async (req, res) => {

@@ -64,6 +64,11 @@ For production, configure Razorpay webhooks and reconcile payment status server-
 ## 6. UPI option
 The app can display a UPI payment intent using `UPI_ID` and `UPI_MERCHANT_NAME`. UPI intent/QR is not proof of payment. For production, confirm payments with a verified provider webhook or manual admin reconciliation before marking a booking paid. This starter intentionally does not mark UPI payments paid just because the user clicked a button.
 
+## Password recovery and admin reports
+Password recovery accepts a registered email or phone number. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and optionally `SMTP_FROM` in `server/.env` to deliver the reset code to the account's registered email. Without SMTP, the API returns a demo OTP preview for local/college demonstrations; do not expose this mode in a public deployment.
+
+The admin sidebar includes the user directory/login audit and monthly/yearly analytics. Apply the updated Prisma schema with `npm run db:migrate`, then regenerate the client with `npm run db:generate` before starting the API.
+
 ## 7. Android app / APK
 The frontend is installable as a PWA from an HTTPS deployment. Open the site in Chrome on Android and tap **Install Mobile App** when the browser presents the install option. The service worker caches the app shell; live parking and account data still require a network connection.
 

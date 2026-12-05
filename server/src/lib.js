@@ -6,6 +6,6 @@ export const prisma = new PrismaClient();
 export function safeUser(user) {
   if (!user) return null;
 
-  const { passwordHash, ...safe } = user;
+  const { passwordHash, resetOtp, resetOtpExpiry, ...safe } = user;
   return safe;
 }
