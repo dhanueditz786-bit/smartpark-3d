@@ -3,7 +3,8 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   CarFront, ShieldCheck, LayoutDashboard, LogOut,
   Wallet, ParkingSquare, CheckCircle2,
-  Ticket, Plus, ScanLine, RefreshCw, LockKeyhole, History, Receipt, Car
+  Ticket, Plus, ScanLine, RefreshCw, LockKeyhole, History, Receipt, Car,
+  Menu, X, Clock3
 } from "lucide-react";
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
@@ -48,6 +49,8 @@ export default function App() {
   const [carFilter, setCarFilter] = useState("");
   const [scanToken, setScanToken] = useState("");
   const [scanAction, setScanAction] = useState("CHECK_IN");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
   const [form, setForm] = useState({
     name: "", email: "", phone: "", password: ""
@@ -129,6 +132,11 @@ export default function App() {
   useEffect(() => {
     if (user) loadData();
   }, [user]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   async function submitAuth(e) {
     e.preventDefault();
@@ -733,30 +741,45 @@ export default function App() {
   );
 
   const listToRender = showAllHistory ? filteredBookings : activeOnlyBookings;
+  const navigateTo = (nextPage) => {
+    setPage(nextPage);
+    setMobileNavOpen(false);
+  };
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="drawer-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside className={`sidebar${mobileNavOpen ? " sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-icon"><CarFront size={27} /></div>
           <span>SmartPark <b>3D</b></span>
         </div>
+        <button type="button" className="drawer-close" aria-label="Close navigation menu" onClick={() => setMobileNavOpen(false)}>
+          <X size={20} />
+        </button>
 
         <div className="side-label">MAIN MENU</div>
 
         <button type="button" className={page === "dashboard" ? "nav active" : "nav"}
-          onClick={() => setPage("dashboard")}>
+          onClick={() => navigateTo("dashboard")}>
           <LayoutDashboard size={19} /> Dashboard
         </button>
 
         {user.role === "CUSTOMER" && (
           <>
             <button type="button" className={page === "book" ? "nav active" : "nav"}
-              onClick={() => setPage("book")}>
+              onClick={() => navigateTo("book")}>
               <ParkingSquare size={19} /> Book Parking
             </button>
             <button type="button" className={page === "bookings" ? "nav active" : "nav"}
-              onClick={() => setPage("bookings")}>
+              onClick={() => navigateTo("bookings")}>
               <Ticket size={19} /> My Bookings
             </button>
           </>
@@ -765,15 +788,15 @@ export default function App() {
         {user.role === "ADMIN" && (
           <>
             <button type="button" className={page === "walkin" ? "nav active" : "nav"}
-              onClick={() => setPage("walkin")}>
+              onClick={() => navigateTo("walkin")}>
               <Car size={19} /> Car Entry / Receipt
             </button>
             <button type="button" className={page === "slots" ? "nav active" : "nav"}
-              onClick={() => setPage("slots")}>
+              onClick={() => navigateTo("slots")}>
               <ParkingSquare size={19} /> Manage Slots
             </button>
             <button type="button" className={page === "bookings" ? "nav active" : "nav"}
-              onClick={() => setPage("bookings")}>
+              onClick={() => navigateTo("bookings")}>
               <Ticket size={19} /> Bookings & History
             </button>
           </>
@@ -781,7 +804,7 @@ export default function App() {
 
         {(user.role === "SECURITY" || user.role === "ADMIN") && (
           <button type="button" className={page === "security" ? "nav active" : "nav"}
-            onClick={() => setPage("security")}>
+            onClick={() => navigateTo("security")}>
             <ScanLine size={19} /> Security Scanner
           </button>
         )}
@@ -800,6 +823,9 @@ export default function App() {
       <main className="main-area">
         <header className="topbar">
           <div>
+            <button type="button" className="menu-toggle" aria-label="Open navigation menu" onClick={() => setMobileNavOpen(true)}>
+              <Menu size={20} />
+            </button>
             <div className="breadcrumb">SmartPark 3D / {page}</div>
             <h2>
               {page === "dashboard" ? "Dashboard" :
@@ -809,9 +835,20 @@ export default function App() {
                 page === "slots" ? "Manage Parking Slots" : "Security Scanner"}
             </h2>
           </div>
-          <div className="top-user">
-            <div className="online-dot"></div>
-            <span>{user.role}</span>
+          <div className="topbar-actions">
+            <div className="system-status">
+              <span className="online-dot"></span>
+              <span>System Online</span>
+              <span className="status-divider">•</span>
+              <b>{user.role}</b>
+            </div>
+            <div className="top-user">
+              <div className="avatar">{user.name?.charAt(0).toUpperCase()}</div>
+              <span>{user.name}</span>
+            </div>
+            <button type="button" className="top-logout" onClick={logout} aria-label="Log out" title="Log out">
+              <LogOut size={17} />
+            </button>
           </div>
         </header>
 
@@ -826,22 +863,35 @@ export default function App() {
           <>
             <div className="welcome-banner">
               <div>
-                <span className="eyebrow">SMART PARKING EXPERIENCE</span>
-                <h1>Hello, {user.name} 👋</h1>
-                <p>Welcome to your SmartPark 3D control center.</p>
+                <span className="eyebrow">SMARTPARK 3D CONTROL CENTER</span>
+                <h1>Operations Overview</h1>
+                <p>Real-time visibility into your parking operations.</p>
+                <div className="banner-actions">
+                  {user.role === "ADMIN" ? (
+                    <>
+                      <button type="button" className="primary-btn" onClick={() => navigateTo("walkin")}><Plus size={17} /> New Car Entry</button>
+                      <button type="button" className="banner-secondary" onClick={() => navigateTo("security")}><ScanLine size={17} /> Scan Ticket</button>
+                    </>
+                  ) : user.role === "CUSTOMER" ? (
+                    <button type="button" className="primary-btn" onClick={() => navigateTo("book")}><Plus size={17} /> Book Parking</button>
+                  ) : (
+                    <button type="button" className="primary-btn" onClick={() => navigateTo("security")}><ScanLine size={17} /> Scan Ticket</button>
+                  )}
+                  <span className="date-badge"><Clock3 size={15} />{currentTime.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>
+                </div>
               </div>
-              <CarFront size={100} className="banner-car" />
+              <div className="banner-art"><CarFront size={82} className="banner-car" /></div>
             </div>
 
-            <div className="stats-grid">
-              <div className="stat-card"><div className="stat-icon blue"><ParkingSquare /></div><small>Total Slots</small><h2>{overview?.slots ?? slots.length}</h2></div>
-              <div className="stat-card"><div className="stat-icon green"><CheckCircle2 /></div><small>Available Slots</small><h2>{slots.filter(s => s.status === "AVAILABLE").length}</h2></div>
-              <div className="stat-card"><div className="stat-icon purple"><Ticket /></div><small>{user.role === "CUSTOMER" ? "My Bookings" : "Total Entries"}</small><h2>{allCombinedBookings.length}</h2></div>
+            <div className={`stats-grid${user.role === "ADMIN" ? "" : " compact-stats"}`}>
+              <div className="stat-card"><div className="stat-top"><small>Total Slots</small><div className="stat-icon blue"><ParkingSquare /></div></div><h2>{overview?.slots ?? slots.length}</h2><span className="stat-foot"><span className="stat-accent blue-accent"></span>Across all floors</span></div>
+              <div className="stat-card"><div className="stat-top"><small>Available Slots</small><div className="stat-icon green"><CheckCircle2 /></div></div><h2>{slots.filter(s => s.status === "AVAILABLE").length}</h2><span className="stat-foot"><span className="stat-accent green-accent"></span>Ready for parking</span></div>
+              <div className="stat-card"><div className="stat-top"><small>{user.role === "CUSTOMER" ? "My Bookings" : "Total Entries"}</small><div className="stat-icon purple"><Ticket /></div></div><h2>{allCombinedBookings.length}</h2><span className="stat-foot"><span className="stat-accent purple-accent"></span>Recorded activity</span></div>
               {user.role === "ADMIN" && (
                 <div className="stat-card">
-                  <div className="stat-icon orange"><Wallet /></div>
-                  <small>Paid Revenue</small>
-                  <h2>{money((overview?.revenue || 0) + walkinEntries.reduce((sum, w) => sum + (w.totalAmount || 0), 0))}</h2>
+                  <div className="stat-top"><small>Paid Revenue</small><div className="stat-icon orange"><Wallet /></div></div>
+                  <h2 className="mono">{money((overview?.revenue || 0) + walkinEntries.reduce((sum, w) => sum + (w.totalAmount || 0), 0))}</h2>
+                  <span className="stat-foot"><span className="stat-accent orange-accent"></span>Confirmed payments</span>
                 </div>
               )}
             </div>
@@ -1034,7 +1084,7 @@ export default function App() {
                           {parked.phone && <small>Ph: {parked.phone}</small>}
                         </>
                       )}
-                      <span>{s.status}</span>
+                      <span className={`status status-${s.status.toLowerCase()}`}>{s.status}</span>
                     </div>
                   );
                 })}
@@ -1157,13 +1207,13 @@ export default function App() {
                   <tbody>
                     {listToRender.map(b => (
                       <tr key={b.id}>
-                        <td>{b.bookingCode}</td>
-                        <td><b>{b.vehicleNumber || "—"}</b></td>
+                        <td><span className="mono">{b.bookingCode}</span></td>
+                        <td><b className="mono">{b.vehicleNumber || "—"}</b></td>
                         <td>{b.phone || b.user?.phone || "—"}</td>
-                        <td><b>{b.slot?.slotNumber || "—"}</b></td>
-                        <td>{money(b.totalAmount)}</td>
-                        <td><span className="status">{b.status}</span></td>
-                        <td>{b.payment?.status || "PENDING"}</td>
+                        <td><b className="mono">{b.slot?.slotNumber || "—"}</b></td>
+                        <td className="mono">{money(b.totalAmount)}</td>
+                        <td><span className={`status status-${(b.status || "").toLowerCase()}`}>{b.status}</span></td>
+                        <td><span className={`status status-${(b.payment?.status || "PENDING").toLowerCase()}`}>{b.payment?.status || "PENDING"}</span></td>
                         <td>
                           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                             <button
@@ -1245,7 +1295,7 @@ export default function App() {
                           {parked.phone && <small>Ph: {parked.phone}</small>}
                         </>
                       )}
-                      <span>{s.status}</span>
+                      <span className={`status status-${s.status.toLowerCase()}`}>{s.status}</span>
                     </div>
                   );
                 })}
