@@ -55,6 +55,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 .brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 700; color: #f8fafc; }
 .brand b { color: var(--cyan); }
+.auth-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .brand-icon {
   width: 41px;
   height: 41px;
@@ -217,6 +218,24 @@ select option { background: #0d1322; }
 .status-divider { color: #526177; }
 .online-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 9px #10b98188; }
 .top-user { display: flex; align-items: center; gap: 9px; color: #b5c2d2; font-size: 11px; }
+.install-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 8px 11px;
+  border: 1px solid #18506d;
+  border-radius: 8px;
+  color: #a9e7ff;
+  background: #0c2231;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background .18s, border-color .18s, transform .18s;
+}
+.install-btn:hover { background: #103149; border-color: #2780a8; transform: translateY(-1px); }
+.install-btn svg { flex: 0 0 auto; }
 .top-logout { height: 34px; width: 34px; display: grid; place-items: center; border: 1px solid #243146; border-radius: 8px; color: #a8b7c9; background: #0d1421; }
 .top-logout:hover { color: #ffabb2; border-color: #633742; }
 
@@ -366,6 +385,9 @@ td .mono { font-size: 10px; color: #d9e7f5; }
   .hero-stats { margin-top: 25px; gap: 25px; }
   .auth-right { padding: 20px; }
   .auth-card { padding: 25px; }
+  .auth-brand-row { align-items: flex-start; }
+  .auth-brand-row .install-btn span, .topbar-actions .install-btn span { display: none; }
+  .install-btn { width: 34px; min-width: 34px; padding: 7px; }
   .main-area { padding: 0 14px 28px; }
   .topbar { min-height: 76px; margin-bottom: 20px; padding-block: 8px; }
   .topbar h2 { font-size: 14px; }

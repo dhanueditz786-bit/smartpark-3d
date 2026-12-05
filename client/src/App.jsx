@@ -62,6 +62,7 @@ export default function App() {
   const [scanAction, setScanAction] = useState("CHECK_IN");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [installPrompt, setInstallPrompt] = useState(null);
 
   const [form, setForm] = useState({
     name: "", email: "", phone: "", password: ""
@@ -148,6 +149,41 @@ export default function App() {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    function handleBeforeInstallPrompt(event) {
+      event.preventDefault();
+      setInstallPrompt(event);
+    }
+
+    function handleAppInstalled() {
+      setInstallPrompt(null);
+    }
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  async function installMobileApp() {
+    if (!installPrompt) return;
+
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") {
+        setMessage("SmartPark 3D is installing.");
+      }
+    } catch (error) {
+      console.error("App installation prompt failed:", error);
+      setMessage("Unable to start installation. Use your browser menu to install the app.");
+    } finally {
+      setInstallPrompt(null);
+    }
+  }
 
   async function submitAuth(e) {
     e.preventDefault();
@@ -666,9 +702,17 @@ export default function App() {
     return (
       <div className="auth-screen">
         <div className="auth-left">
-          <div className="brand">
-            <div className="brand-icon"><CarFront size={30} /></div>
-            <span>SmartPark <b>3D</b></span>
+          <div className="auth-brand-row">
+            <div className="brand">
+              <div className="brand-icon"><CarFront size={30} /></div>
+              <span>SmartPark <b>3D</b></span>
+            </div>
+            {installPrompt && (
+              <button type="button" className="install-btn" onClick={installMobileApp} aria-label="Install Mobile App" title="Install Mobile App">
+                <Download size={16} />
+                <span>Install Mobile App</span>
+              </button>
+            )}
           </div>
 
           <div className="auth-hero">
@@ -892,6 +936,12 @@ export default function App() {
             </h2>
           </div>
           <div className="topbar-actions">
+            {installPrompt && (
+              <button type="button" className="install-btn" onClick={installMobileApp} aria-label="Install Mobile App" title="Install Mobile App">
+                <Download size={16} />
+                <span>Install Mobile App</span>
+              </button>
+            )}
             <div className="system-status">
               <span className="online-dot"></span>
               <span>System Online</span>

@@ -65,8 +65,9 @@ For production, configure Razorpay webhooks and reconcile payment status server-
 The app can display a UPI payment intent using `UPI_ID` and `UPI_MERCHANT_NAME`. UPI intent/QR is not proof of payment. For production, confirm payments with a verified provider webhook or manual admin reconciliation before marking a booking paid. This starter intentionally does not mark UPI payments paid just because the user clicked a button.
 
 ## 7. Android app / APK
-This project is a responsive PWA and includes Capacitor setup.
-After deploying the web frontend (or setting a local reachable server URL), run:
+The frontend is installable as a PWA from an HTTPS deployment. Open the site in Chrome on Android and tap **Install Mobile App** when the browser presents the install option. The service worker caches the app shell; live parking and account data still require a network connection.
+
+This project also includes Capacitor setup. After deploying the web frontend (or setting a local reachable server URL), run:
 ```bash
 npm run build
 npm install @capacitor/core @capacitor/cli @capacitor/android
