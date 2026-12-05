@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   CarFront, ShieldCheck, LayoutDashboard, LogOut,
@@ -24,7 +24,7 @@ async function request(path, options = {}) {
   });
 
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || "Something went wrong");
+  if (!response.ok) throw new Error(data.message || "The service is temporarily unavailable. Please try again.");
   return data;
 }
 
@@ -42,6 +42,37 @@ const WALKIN_VEHICLE_CATEGORIES = {
 
 function getWalkinApiType(category) {
   return WALKIN_VEHICLE_CATEGORIES[category]?.apiType || category;
+}
+
+function useCountUp(targetValue, duration = 800) {
+  const target = Number.isFinite(Number(targetValue)) ? Number(targetValue) : 0;
+  const [value, setValue] = useState(0);
+  const currentValue = useRef(0);
+
+  useEffect(() => {
+    const from = currentValue.current;
+    if (duration <= 0 || from === target || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      currentValue.current = target;
+      setValue(target);
+      return undefined;
+    }
+
+    const start = performance.now();
+    let frame;
+    const animate = now => {
+      const progress = Math.min((now - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = from + (target - from) * eased;
+      currentValue.current = next;
+      setValue(next);
+      if (progress < 1) frame = requestAnimationFrame(animate);
+    };
+
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [target, duration]);
+
+  return Math.round(value);
 }
 
 const SUPPORT_CHIPS = [
@@ -181,6 +212,8 @@ export default function App() {
   const [mode, setMode] = useState("login");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [dashboardLoading, setDashboardLoading] = useState(false);
   const [slots, setSlots] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [walkinEntries, setWalkinEntries] = useState([]);
@@ -197,6 +230,8 @@ export default function App() {
   const [analyticsView, setAnalyticsView] = useState("monthly");
   const [ticket, setTicket] = useState(null);
   const [paymentTicket, setPaymentTicket] = useState(null);
+  const [celebrationReceipt, setCelebrationReceipt] = useState(null);
+  const celebrationTimer = useRef(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [carFilter, setCarFilter] = useState("");
   const [scanToken, setScanToken] = useState("");
@@ -234,6 +269,15 @@ export default function App() {
   });
 
   const [scanResult, setScanResult] = useState(null);
+  const totalSlotsCount = useCountUp(overview?.slots ?? slots.length);
+  const availableSlotsCount = useCountUp(slots.filter(slot => slot.status === "AVAILABLE").length);
+  const totalEntriesCount = useCountUp(
+    bookings.length + (user?.role === "ADMIN" ? walkinEntries.length : 0)
+  );
+  const paidRevenueCount = useCountUp(
+    (overview?.revenue || 0) +
+    (user?.role === "ADMIN" ? walkinEntries.reduce((sum, entry) => sum + (entry.totalAmount || 0), 0) : 0)
+  );
 
   useEffect(() => {
     const savedWalkins = localStorage.getItem("sp_walkins");
@@ -252,6 +296,7 @@ export default function App() {
   }
 
   async function loadData() {
+    setDashboardLoading(true);
     try {
       const slotData = await request("/slots");
       setSlots(slotData.slots || []);
@@ -268,9 +313,25 @@ export default function App() {
         const bookingData = await request("/admin/bookings");
         setBookings(bookingData.bookings || []);
       }
+      setLoadError("");
     } catch (error) {
-      setMessage(error.message);
+      console.error("Dashboard data refresh failed:", error);
+      setLoadError("Live data is temporarily unavailable. Showing the latest information available.");
+    } finally {
+      setDashboardLoading(false);
     }
+  }
+
+  function showReceiptCelebration(receipt) {
+    if (celebrationTimer.current) window.clearTimeout(celebrationTimer.current);
+    setPaymentTicket(null);
+    setCelebrationReceipt(receipt);
+    const revealDelay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1000;
+    celebrationTimer.current = window.setTimeout(() => {
+      setCelebrationReceipt(null);
+      setPaymentTicket(receipt);
+      celebrationTimer.current = null;
+    }, revealDelay);
   }
 
   useEffect(() => {
@@ -295,7 +356,10 @@ export default function App() {
     if (page === "analytics" || page === "dashboard") {
       request(`/slots/analytics?year=${analyticsYear}`)
         .then(setAnalyticsData)
-        .catch(error => setMessage(error.message));
+        .catch(error => {
+          console.error("Analytics refresh failed:", error);
+          setLoadError("Some live data is temporarily unavailable. Showing the latest information available.");
+        });
     }
   }, [user, page, analyticsYear]);
 
@@ -331,6 +395,10 @@ export default function App() {
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => () => {
+    if (celebrationTimer.current) window.clearTimeout(celebrationTimer.current);
   }, []);
 
   useEffect(() => {
@@ -572,7 +640,7 @@ export default function App() {
         },
         isWalkin: true
       };
-      setPaymentTicket(newReceipt);
+      showReceiptCelebration(newReceipt);
       setPendingUpi(null);
       setUtr("");
       setMessage(`Car ${newReceipt.vehicleNumber} registered on Slot ${newReceipt.slot.slotNumber}. Receipt ready!`);
@@ -679,6 +747,16 @@ export default function App() {
                 })
               });
 
+              const paidReceipt = {
+                ...booking,
+                status: "CONFIRMED",
+                payment: {
+                  ...booking.payment,
+                  status: "PAID",
+                  method: booking.payment?.provider || "RAZORPAY"
+                }
+              };
+              showReceiptCelebration(paidReceipt);
               setMessage("Payment successful! Booking confirmed.");
               await loadData();
             } catch (error) {
@@ -1032,7 +1110,7 @@ export default function App() {
         </div>
 
         <div className="auth-right">
-          <div className="auth-card">
+          <div className={`auth-card${mode === "forgot" ? " otp-modal" : ""}`}>
             <div className="auth-symbol"><LockKeyhole size={25} /></div>
             <h2>{mode === "login" ? "Welcome back" : mode === "register" ? "Create account" : "Reset password"}</h2>
             <p>{mode === "login"
@@ -1374,6 +1452,14 @@ export default function App() {
             <button type="button" onClick={() => setMessage("")}>×</button>
           </div>
         )}
+        {page === "dashboard" && loadError && (
+          <div className="load-fallback" role="status">
+            <span>{loadError}</span>
+            <button type="button" onClick={loadData} disabled={dashboardLoading}>
+              {dashboardLoading ? "Refreshing…" : "Retry"}
+            </button>
+          </div>
+        )}
 
         {page === "dashboard" && (
           <>
@@ -1400,13 +1486,13 @@ export default function App() {
             </div>
 
             <div className={`stats-grid${user.role === "ADMIN" ? "" : " compact-stats"}`}>
-              <div className="stat-card"><div className="stat-top"><small>Total Slots</small><div className="stat-icon blue"><ParkingSquare /></div></div><h2>{overview?.slots ?? slots.length}</h2><span className="stat-foot"><span className="stat-accent blue-accent"></span>Across all floors</span></div>
-              <div className="stat-card"><div className="stat-top"><small>Available Slots</small><div className="stat-icon green"><CheckCircle2 /></div></div><h2>{slots.filter(s => s.status === "AVAILABLE").length}</h2><span className="stat-foot"><span className="stat-accent green-accent"></span>Ready for parking</span></div>
-              <div className="stat-card"><div className="stat-top"><small>{user.role === "CUSTOMER" ? "My Bookings" : "Total Entries"}</small><div className="stat-icon purple"><Ticket /></div></div><h2>{allCombinedBookings.length}</h2><span className="stat-foot"><span className="stat-accent purple-accent"></span>Recorded activity</span></div>
+              <div className="stat-card"><div className="stat-top"><small>Total Slots</small><div className="stat-icon blue"><ParkingSquare /></div></div><h2>{dashboardLoading && totalSlotsCount === 0 ? <span className="skeleton skeleton-number" aria-label="Loading total slots" /> : totalSlotsCount.toLocaleString("en-IN")}</h2><span className="stat-foot"><span className="stat-accent blue-accent"></span>Across all floors</span></div>
+              <div className="stat-card"><div className="stat-top"><small>Available Slots</small><div className="stat-icon green"><CheckCircle2 /></div></div><h2>{dashboardLoading && availableSlotsCount === 0 ? <span className="skeleton skeleton-number" aria-label="Loading available slots" /> : availableSlotsCount.toLocaleString("en-IN")}</h2><span className="stat-foot"><span className="stat-accent green-accent"></span>Ready for parking</span></div>
+              <div className="stat-card"><div className="stat-top"><small>{user.role === "CUSTOMER" ? "My Bookings" : "Total Entries"}</small><div className="stat-icon purple"><Ticket /></div></div><h2>{dashboardLoading && totalEntriesCount === 0 ? <span className="skeleton skeleton-number" aria-label="Loading entries" /> : totalEntriesCount.toLocaleString("en-IN")}</h2><span className="stat-foot"><span className="stat-accent purple-accent"></span>Recorded activity</span></div>
               {user.role === "ADMIN" && (
                 <div className="stat-card">
                   <div className="stat-top"><small>Paid Revenue</small><div className="stat-icon orange"><Wallet /></div></div>
-                  <h2 className="mono">{money((overview?.revenue || 0) + walkinEntries.reduce((sum, w) => sum + (w.totalAmount || 0), 0))}</h2>
+                  <h2 className="mono">{dashboardLoading && !overview ? <span className="skeleton skeleton-number" aria-label="Loading paid revenue" /> : money(paidRevenueCount)}</h2>
                   <span className="stat-foot"><span className="stat-accent orange-accent"></span>Confirmed payments</span>
                 </div>
               )}
@@ -1429,8 +1515,8 @@ export default function App() {
                   <div><small>Peak slot check-ins</small><strong>{analyticsData.peakSlots[0]?.entries ?? 0}</strong></div>
                 </div>
                 <div className="mini-bars" aria-label="Monthly parking check-ins">
-                  {analyticsData.monthly.map(item => (
-                    <div key={item.month} title={`${item.month}: ${item.entries} entries`}>
+                  {analyticsData.monthly.map((item, index) => (
+                    <div key={item.month} title={`${item.month}: ${item.entries} entries`} style={{ "--stagger-delay": `${index * 35}ms` }}>
                       <span style={{ height: `${Math.max(3, (item.entries / maxMonthlyEntries) * 100)}%` }} />
                       <small>{item.month.slice(0, 1)}</small>
                     </div>
@@ -1592,7 +1678,7 @@ export default function App() {
                   <h4>{analyticsView === "monthly" ? "Monthly Entries" : "Entries by Year"}</h4>
                   <div className="chart-bars">
                     {chartRows.map((item, index) => (
-                      <div className="chart-column" key={analyticsView === "monthly" ? item.month : item.year}>
+                      <div className="chart-column" key={analyticsView === "monthly" ? item.month : item.year} style={{ "--stagger-delay": `${index * 35}ms` }}>
                         <span className="chart-value">{item.entries.toLocaleString()}</span>
                         <div className="chart-track"><div className="chart-bar entries-bar" style={{ height: `${Math.max(3, (item.entries / maxEntries) * 100)}%` }} /></div>
                         <span className="chart-label">{analyticsView === "monthly" ? item.month : item.year}</span>
@@ -1604,8 +1690,8 @@ export default function App() {
                 <div className="chart-card">
                   <h4>{analyticsView === "monthly" ? "Monthly Paid Revenue" : "Paid Revenue by Year"}</h4>
                   <div className="chart-bars">
-                    {chartRows.map(item => (
-                      <div className="chart-column" key={analyticsView === "monthly" ? item.month : item.year}>
+                    {chartRows.map((item, index) => (
+                      <div className="chart-column" key={analyticsView === "monthly" ? item.month : item.year} style={{ "--stagger-delay": `${index * 35}ms` }}>
                         <span className="chart-value">{money(item.revenue)}</span>
                         <div className="chart-track"><div className="chart-bar revenue-bar" style={{ height: `${Math.max(3, (item.revenue / maxRevenue) * 100)}%` }} /></div>
                         <span className="chart-label">{analyticsView === "monthly" ? item.month : item.year}</span>
@@ -1825,14 +1911,14 @@ export default function App() {
             <div className="panel">
               <h3>Live Slot Marking (Car Numbers)</h3>
               <div className="slot-grid">
-                {slots.map(s => {
+                {slots.map((s, index) => {
                   const parked = allCombinedBookings.find(
                     b => (b.slotId === s.id || b.slot?.id === s.id || b.slot?.slotNumber === s.slotNumber) &&
                       b.status !== "COMPLETED" && b.status !== "CANCELLED"
                   );
 
                   return (
-                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id}>
+                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id} style={{ "--stagger-delay": `${index * 45}ms` }}>
                       <ParkingSquare size={22} />
                       <b>{s.slotNumber}</b>
                       <small>{s.vehicleType} · Floor {s.floor}</small>
@@ -2045,14 +2131,14 @@ export default function App() {
             <div className="panel">
               <h3>Parking Layout</h3>
               <div className="slot-grid">
-                {slots.map(s => {
+                {slots.map((s, index) => {
                   const parked = allCombinedBookings.find(
                     b => (b.slotId === s.id || b.slot?.id === s.id || b.slot?.slotNumber === s.slotNumber) &&
                       b.status !== "COMPLETED" && b.status !== "CANCELLED"
                   );
 
                   return (
-                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id}>
+                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id} style={{ "--stagger-delay": `${index * 45}ms` }}>
                       <ParkingSquare size={22} />
                       <b>{s.slotNumber}</b>
                       <small>{s.vehicleType} · Floor {s.floor}</small>
@@ -2124,6 +2210,19 @@ export default function App() {
               : <p className="ticket-success">Payment confirmed. Show this QR at the parking gate.</p>}
             <button type="button" className="primary-btn full" onClick={() => printReceiptReceipt(ticket)}>Print / Save Ticket as PDF</button>
           </div>
+        </div>
+      )}
+
+      {celebrationReceipt && (
+        <div className="success-celebration" role="status" aria-live="assertive">
+          <div className="success-check" aria-hidden="true">
+            <svg viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="28" />
+              <path d="M18 33.5 27 42l19-21" />
+            </svg>
+          </div>
+          <h2>Payment successful</h2>
+          <p>Your paid parking receipt is ready.</p>
         </div>
       )}
 
