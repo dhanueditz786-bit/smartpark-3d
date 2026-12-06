@@ -55,18 +55,18 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 700; color: #f8fafc; }
-.brand b { color: var(--cyan); }
+.brand b { color: #10b981; }
 .auth-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .brand-icon {
+  display: block;
   width: 41px;
   height: 41px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  color: white;
-  background: linear-gradient(135deg, #0284c7, #38bdf8);
-  box-shadow: 0 8px 26px #0ea5e933;
+  flex: 0 0 auto;
+  overflow: visible;
+  filter: drop-shadow(0 0 8px #06b6d455);
 }
+.brand-3d { color: #10b981; }
+.receipt-logo { display: block; flex: 0 0 auto; }
 .auth-hero { max-width: 540px; margin: auto 0; }
 .eyebrow { color: var(--cyan); font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }
 .auth-hero h1 { font-size: clamp(45px, 6vw, 76px); line-height: 1.08; margin: 22px 0; letter-spacing: -3px; }
@@ -396,6 +396,7 @@ td .mono { font-size: 10px; color: #d9e7f5; }
 .ticket-modal { position: relative; width: min(100%, 410px); padding: 25px; border: 1px solid #2a3a50; border-radius: 15px; background: #0d1322; text-align: center; box-shadow: 0 24px 80px #0009; animation: modalPop 460ms cubic-bezier(.2, .9, .25, 1.2) both; }
 .modal-close { position: absolute; top: 9px; right: 12px; border: 0; background: transparent; color: #aab7c8; font-size: 24px; }
 .ticket-brand { display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--cyan); font-weight: 750; }
+.ticket-brand .brand-icon { width: 34px; height: 34px; }
 .ticket-modal h2 { margin: 16px 0; font-size: 20px; }
 .ticket-qr { display: inline-block; padding: 12px; background: white; border-radius: 9px; }
 .ticket-modal h3 { font-size: 13px; }
@@ -475,6 +476,80 @@ td .mono { font-size: 10px; color: #d9e7f5; }
 .chart-card { transition: transform .3s ease, border-color .3s ease, box-shadow .3s ease; }
 .chart-card:hover { transform: translateY(-4px); border-color: #38bdf866; box-shadow: 0 18px 34px #0005; }
 
+.startup-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #070b14;
+  color: #f1f5f9;
+  opacity: 1;
+}
+.startup-splash::before {
+  content: "";
+  position: absolute;
+  width: min(78vw, 600px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #0b72652b, #07334e15 42%, transparent 70%);
+  pointer-events: none;
+}
+.startup-splash.is-exiting { animation: splashFadeOut 650ms cubic-bezier(.4, 0, .2, 1) forwards; }
+.splash-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 21px;
+  margin-top: -28px;
+  animation: splashBrandIn 850ms cubic-bezier(.18, .82, .25, 1.15) both;
+}
+.splash-logo-wrap { position: relative; display: grid; width: 164px; height: 164px; place-items: center; }
+.splash-logo { position: relative; z-index: 1; overflow: visible; filter: drop-shadow(0 0 20px #06b6d45a); }
+.splash-ring {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid #10b98170;
+  border-radius: 50%;
+  box-shadow: 0 0 28px #06b6d426, inset 0 0 25px #10b98113;
+  animation: splashRingPulse 2.2s ease-out infinite;
+}
+.splash-ring::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border: 1px solid #06b6d43b;
+  border-radius: inherit;
+  animation: splashRingPulse 2.2s .45s ease-out infinite;
+}
+.splash-title,
+.splash-signature-name {
+  color: transparent;
+  background: linear-gradient(105deg, #06b6d4 5%, #34d399 95%);
+  background-clip: text;
+  -webkit-background-clip: text;
+}
+.splash-title {
+  margin: 0;
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 750;
+  letter-spacing: -.8px;
+}
+.splash-signature {
+  position: absolute;
+  bottom: max(34px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  animation: fadeSlideUp 700ms 180ms ease both;
+}
+.splash-from { color: #718096; font-size: 11px; letter-spacing: .12em; }
+.splash-signature-name { font-size: 12px; font-weight: 800; letter-spacing: .19em; }
+.splash-infinity { width: 35px; height: 15px; margin-top: 4px; filter: drop-shadow(0 0 6px #06b6d44a); }
+
 @keyframes fadeSlideUp {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
@@ -498,6 +573,17 @@ td .mono { font-size: 10px; color: #d9e7f5; }
 @keyframes growBar {
   from { transform: scaleY(0); }
   to { transform: scaleY(1); }
+}
+@keyframes splashBrandIn {
+  from { opacity: 0; transform: translateY(10px) scale(.82); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes splashRingPulse {
+  0% { opacity: .7; transform: scale(.88); }
+  75%, 100% { opacity: 0; transform: scale(1.16); }
+}
+@keyframes splashFadeOut {
+  to { opacity: 0; visibility: hidden; }
 }
 
 @media (max-width: 1100px) {

@@ -12,6 +12,37 @@ const apiUrl = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:400
   .replace(/\/+$/, "");
 const API = /\/api$/i.test(apiUrl) ? apiUrl : `${apiUrl}/api`;
 
+function SmartParkLogo({ size = 42, className = "" }) {
+  return <img src="/dp-logo.png" alt="SmartPark 3D DP Logo" width={size} height={size} className={className} />;
+}
+
+function StartupSplash({ exiting }) {
+  return (
+    <div className={`startup-splash${exiting ? " is-exiting" : ""}`} role="status" aria-label="Starting SmartPark 3D">
+      <div className="splash-brand">
+        <div className="splash-logo-wrap">
+          <span className="splash-ring" aria-hidden="true" />
+          <SmartParkLogo size={126} className="splash-logo" />
+        </div>
+        <h1 className="splash-title">SmartPark 3D</h1>
+      </div>
+      <div className="splash-signature">
+        <span className="splash-from">from</span>
+        <span className="splash-signature-name">DHANU HUB</span>
+        <svg className="splash-infinity" viewBox="0 0 42 18" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="splash-infinity-gradient" x1="3" y1="3" x2="39" y2="15" gradientUnits="userSpaceOnUse">
+              <stop stopColor="#06b6d4" />
+              <stop offset="1" stopColor="#10b981" />
+            </linearGradient>
+          </defs>
+          <path d="M12.5 3.5C7.6 3.5 3 6.7 3 9s4.6 5.5 9.5 5.5c6.1 0 10.1-11 17-11C34.4 3.5 39 6.7 39 9s-4.6 5.5-9.5 5.5c-6.1 0-10.1-11-17-11Z" stroke="url(#splash-infinity-gradient)" strokeWidth="2" />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
 async function request(path, options = {}) {
   const token = localStorage.getItem("sp_token");
   const response = await fetch(`${API}${path}`, {
@@ -208,6 +239,8 @@ function SupportChatWidget({ user }) {
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [splashVisible, setSplashVisible] = useState(true);
+  const [splashExiting, setSplashExiting] = useState(false);
   const [page, setPage] = useState("dashboard");
   const [mode, setMode] = useState("login");
   const [loading, setLoading] = useState(false);
@@ -280,6 +313,27 @@ export default function App() {
   );
 
   useEffect(() => {
+    let removeTimer;
+    const dismissTimer = window.setTimeout(() => {
+      setSplashExiting(true);
+      removeTimer = window.setTimeout(() => setSplashVisible(false), 650);
+    }, 1800);
+    return () => {
+      window.clearTimeout(dismissTimer);
+      if (removeTimer) window.clearTimeout(removeTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!splashVisible) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [splashVisible]);
+
+  useEffect(() => {
     const savedWalkins = localStorage.getItem("sp_walkins");
     if (savedWalkins) {
       try {
@@ -295,7 +349,7 @@ export default function App() {
     localStorage.setItem("sp_walkins", JSON.stringify(list));
   }
 
-  async function loadData() {
+  async function loadData(suppressStartupError = false) {
     setDashboardLoading(true);
     try {
       const slotData = await request("/slots");
@@ -316,7 +370,9 @@ export default function App() {
       setLoadError("");
     } catch (error) {
       console.error("Dashboard data refresh failed:", error);
-      setLoadError("Live data is temporarily unavailable. Showing the latest information available.");
+      if (!suppressStartupError) {
+        setLoadError("Live data is temporarily unavailable. Showing the latest information available.");
+      }
     } finally {
       setDashboardLoading(false);
     }
@@ -348,17 +404,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user) loadData();
+    if (user) loadData(splashVisible);
   }, [user]);
 
   useEffect(() => {
     if (!user || user.role !== "ADMIN") return;
     if (page === "analytics" || page === "dashboard") {
+      const startupRequest = splashVisible;
       request(`/slots/analytics?year=${analyticsYear}`)
         .then(setAnalyticsData)
         .catch(error => {
           console.error("Analytics refresh failed:", error);
-          setLoadError("Some live data is temporarily unavailable. Showing the latest information available.");
+          if (!startupRequest) {
+            setLoadError("Some live data is temporarily unavailable. Showing the latest information available.");
+          }
         });
     }
   }, [user, page, analyticsYear]);
@@ -384,12 +443,16 @@ export default function App() {
 
   useEffect(() => {
     if (!user || user.role !== "ADMIN") return;
+    const startupRequest = splashVisible;
     request("/settings/upi")
       .then(config => {
         setUpiConfig(config);
         setUpiDraft(config);
       })
-      .catch(error => setMessage(error.message));
+      .catch(error => {
+        console.error("UPI settings refresh failed:", error);
+        if (!startupRequest) setMessage(error.message);
+      });
   }, [user]);
 
   useEffect(() => {
@@ -858,16 +921,10 @@ export default function App() {
               gap: 10px;
             }
             .logo {
-              width: 38px;
-              height: 38px;
-              border-radius: 10px;
-              background: #2563eb;
-              color: #ffffff;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              font-weight: 800;
-              font-size: 14px;
+              width: 42px;
+              height: 42px;
+              object-fit: contain;
+              filter: drop-shadow(0 0 7px rgba(6, 182, 212, .35));
             }
             .badge {
               font-size: 11px;
@@ -934,7 +991,7 @@ export default function App() {
           <div class="receipt">
             <div class="top">
               <div class="brand">
-                <div class="logo">SP</div>
+                <img class="logo" src="/dp-logo.png" alt="SmartPark 3D DP Logo" />
                 <div>
                   <div style="font-weight:800;font-size:15px;">SmartPark 3D</div>
                   <div style="font-size:11px;color:#64748b;">SMART PARKING Receipt</div>
@@ -1086,7 +1143,7 @@ export default function App() {
         <div className="auth-left">
           <div className="auth-brand-row">
             <div className="brand">
-              <div className="brand-icon"><CarFront size={30} /></div>
+              <SmartParkLogo className="brand-icon" size={42} />
               <span>SmartPark <b>3D</b></span>
             </div>
             {installPrompt && (
@@ -1221,6 +1278,7 @@ export default function App() {
         </div>
       </div>
       <SupportChatWidget user={user} />
+      {splashVisible && <StartupSplash exiting={splashExiting} />}
       </>
     );
   }
@@ -1331,7 +1389,7 @@ export default function App() {
       )}
       <aside className={`sidebar${mobileNavOpen ? " sidebar-open" : ""}`}>
         <div className="brand">
-          <div className="brand-icon"><CarFront size={27} /></div>
+          <SmartParkLogo className="brand-icon" size={42} />
           <span>SmartPark <b>3D</b></span>
         </div>
         <button type="button" className="drawer-close" aria-label="Close navigation menu" onClick={() => setMobileNavOpen(false)}>
@@ -2191,7 +2249,7 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setTicket(null)}>
           <div className="ticket-modal" onClick={e => e.stopPropagation()}>
             <button type="button" className="modal-close" onClick={() => setTicket(null)}>×</button>
-            <div className="ticket-brand"><CarFront /> SmartPark 3D</div>
+            <div className="ticket-brand"><SmartParkLogo size={34} /> SmartPark 3D</div>
             <h2>Parking QR Ticket</h2>
             <div className="ticket-qr">
               <QRCodeSVG value={ticket.qrToken || ticket.bookingCode} size={190} />
@@ -2251,20 +2309,7 @@ export default function App() {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <div
-                  style={{
-                    width: "42px",
-                    height: "42px",
-                    borderRadius: "12px",
-                    background: "linear-gradient(135deg, #2563eb, #06b6d4)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#fff"
-                  }}
-                >
-                  <CarFront size={22} />
-                </div>
+                <SmartParkLogo className="brand-icon" size={42} />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: "16px", lineHeight: 1.1 }}>
                     SmartPark <span style={{ color: "#38bdf8" }}>3D</span>
@@ -2372,6 +2417,7 @@ export default function App() {
       )}
     </div>
     <SupportChatWidget user={user} />
+    {splashVisible && <StartupSplash exiting={splashExiting} />}
     </>
   );
 }
