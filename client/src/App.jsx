@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import dpLogo from "../public/DP_logo.png";
 import {
   CarFront, ShieldCheck, LayoutDashboard, LogOut,
   Wallet, ParkingSquare, CheckCircle2,
@@ -13,7 +14,27 @@ const apiUrl = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:400
 const API = /\/api$/i.test(apiUrl) ? apiUrl : `${apiUrl}/api`;
 
 function SmartParkLogo({ size = 42, className = "" }) {
-  return <img src="/dp-logo.png" alt="SmartPark 3D DP Logo" width={size} height={size} className={className} />;
+  function handleImageError(event) {
+    const image = event.currentTarget;
+    if (image.dataset.fallbackAttempted) {
+      image.hidden = true;
+      image.removeAttribute("alt");
+      return;
+    }
+    image.dataset.fallbackAttempted = "true";
+    image.src = "/icons/smartpark.svg";
+  }
+
+  return (
+    <span className={["dp-logo-frame", className].filter(Boolean).join(" ")} style={{ width: size, height: size }}>
+      <img
+        src={dpLogo}
+        alt="SmartPark 3D DP Logo"
+        className="dp-logo-image"
+        onError={handleImageError}
+      />
+    </span>
+  );
 }
 
 function StartupSplash({ exiting }) {
@@ -920,11 +941,25 @@ export default function App() {
               align-items: center;
               gap: 10px;
             }
-            .logo {
+            .logo-frame {
+              display: block;
               width: 42px;
               height: 42px;
-              object-fit: contain;
-              filter: drop-shadow(0 0 7px rgba(6, 182, 212, .35));
+              overflow: hidden;
+              border: 1px solid rgba(6, 182, 212, .45);
+              border-radius: 50%;
+              background: transparent;
+              box-shadow: 0 0 14px rgba(6, 182, 212, .3);
+            }
+            .logo-image {
+              display: block;
+              width: 100%;
+              height: 100%;
+              border-radius: 50%;
+              object-fit: cover;
+              mix-blend-mode: lighten;
+              background: transparent;
+              transform: scale(1.28);
             }
             .badge {
               font-size: 11px;
@@ -991,7 +1026,14 @@ export default function App() {
           <div class="receipt">
             <div class="top">
               <div class="brand">
-                <img class="logo" src="/dp-logo.png" alt="SmartPark 3D DP Logo" />
+                <span class="logo-frame">
+                  <img
+                    class="logo-image"
+                    src="${dpLogo}"
+                    alt="SmartPark 3D DP Logo"
+                    onerror="if(this.dataset.fallbackAttempted){this.hidden=true;this.removeAttribute('alt')}else{this.dataset.fallbackAttempted='true';this.src='/icons/smartpark.svg'}"
+                  />
+                </span>
                 <div>
                   <div style="font-weight:800;font-size:15px;">SmartPark 3D</div>
                   <div style="font-size:11px;color:#64748b;">SMART PARKING Receipt</div>
