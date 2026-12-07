@@ -966,6 +966,9 @@ export default function App() {
     const transactionRow = item.payment?.utr
       ? `<p><span>UPI Transaction ID / UTR</span><strong>${escapeHtml(item.payment.utr)}</strong></p>`
       : "";
+    const pendingPaymentWarning = item.payment?.status === "PENDING_VERIFICATION"
+      ? `<div class="payment-warning">Payment Pending Gate/Admin Verification — Not valid until UPI receipt is verified.</div>`
+      : "";
 
     const printWin = window.open("", "_blank", "width=440,height=680");
     if (!printWin) {
@@ -1079,6 +1082,16 @@ export default function App() {
               color: #15803d;
               font-weight: 600;
             }
+            .payment-warning {
+              margin-top: 12px;
+              padding: 10px;
+              border-radius: 7px;
+              background: #fff7ed;
+              color: #9a3412;
+              font-size: 11px;
+              font-weight: 700;
+              text-align: center;
+            }
           </style>
         </head>
         <body>
@@ -1124,12 +1137,13 @@ export default function App() {
               <p><span>Customer</span><strong>${escapeHtml(item.customerName || item.user?.name || "Walk-in")}</strong></p>
               ${categoryRow}
               ${hourlyRateRow}
-              <p><span>Amount Paid</span><strong>${money(item.totalAmount)}</strong></p>
+              <p><span>${item.payment?.status === "PENDING_VERIFICATION" ? "Amount" : "Amount Paid"}</span><strong>${money(item.totalAmount)}</strong></p>
               ${transactionRow}
               <p><span>Entry Time</span><strong>${entryTime}</strong></p>
             </div>
 
-            <div class="footer">Gate entry/exit ke waqt QR ya Verify Code dikhayein.</div>
+            ${pendingPaymentWarning}
+            <div class="footer">${item.payment?.status === "PENDING_VERIFICATION" ? "Do not allow entry until UPI receipt verification." : "Gate entry/exit ke waqt QR ya Verify Code dikhayein."}</div>
           </div>
           <script>
             window.onload = function () {
@@ -1235,6 +1249,40 @@ export default function App() {
       await loadData();
     } catch (error) {
       setMessage(error.message);
+    }
+  }
+
+  async function verifyPendingUpi(bookingId) {
+    setLoading(true);
+    setMessage("");
+    try {
+      const data = await request(`/security/bookings/${bookingId}/verify-upi`, {
+        method: "POST"
+      });
+      setBookings(current => current.map(booking =>
+        booking.id === bookingId
+          ? {
+              ...booking,
+              status: "CONFIRMED",
+              payment: { ...booking.payment, ...data.booking.payment, status: "PAID" }
+            }
+          : booking
+      ));
+      setScanResult(current =>
+        current?.booking?.id === bookingId
+          ? {
+              ...current,
+              message: data.message,
+              needsPaymentVerification: false,
+              booking: { ...current.booking, paymentStatus: "PAID" }
+            }
+          : current
+      );
+      setMessage(data.message);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -1355,9 +1403,9 @@ export default function App() {
             {publicPass ? (
               <div className="public-pass smart-Receipt-card">
                 <div className="self-booking-heading">
-                  <span className="eyebrow">PAYMENT CONFIRMED</span>
+                  <span className="eyebrow">BOOKING PASS</span>
                   <h1>Your parking pass is ready</h1>
-                  <p>Show this scannable QR at the gate security scanner.</p>
+                  <p>Keep this pass ready for Gate/Admin payment verification.</p>
                 </div>
                 <div className="public-pass-qr">
                   <QRCodeSVG value={publicPass.qrToken || publicPass.bookingCode} size={210} />
@@ -1369,9 +1417,21 @@ export default function App() {
                   <p><span>Phone</span><b>{publicPass.phone}</b></p>
                   {publicPass.customerName && <p><span>Customer</span><b>{publicPass.customerName}</b></p>}
                   <p><span>Category</span><b>{publicPass.vehicleCategory}</b></p>
-                  <p><span>Amount paid</span><b>{money(publicPass.totalAmount)}</b></p>
+                  <p>
+                    <span>{publicPass.payment?.status === "PENDING_VERIFICATION" ? "Amount" : "Amount paid"}</span>
+                    <b>{money(publicPass.totalAmount)}</b>
+                  </p>
                   <p><span>Payment status</span><b>{publicPass.payment?.status}</b></p>
                 </div>
+                {publicPass.payment?.status === "PENDING_VERIFICATION" ? (
+                  <p className="ticket-warning public-payment-warning">
+                    Payment Pending Gate/Admin Verification — Not valid until UPI receipt is verified.
+                  </p>
+                ) : (
+                  <p className="ticket-success public-payment-warning">
+                    UPI receipt verified. Show this QR at the parking gate.
+                  </p>
+                )}
                 <div className="public-pass-actions">
                   <button type="button" className="primary-btn" onClick={() => printReceiptReceipt(publicPass)}>
                     Print Pass
@@ -2567,7 +2627,14 @@ export default function App() {
                         <td><b className="mono">{b.slot?.slotNumber || "—"}</b></td>
                         <td className="mono">{money(b.totalAmount)}</td>
                         <td><span className={`status status-${(b.status || "").toLowerCase()}`}>{b.status}</span></td>
-                        <td><span className={`status status-${(b.payment?.status || "PENDING").toLowerCase()}`}>{b.payment?.status || "PENDING"}</span></td>
+                        <td>
+                          <span className={`status status-${(b.payment?.status || "PENDING").toLowerCase()}`}>
+                            {b.payment?.status || "PENDING"}
+                          </span>
+                          {b.payment?.status === "PENDING_VERIFICATION" && (
+                            <span className="status status-pending-verification">UPI VERIFY REQUIRED</span>
+                          )}
+                        </td>
                         <td>
                           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                             <button
@@ -2586,6 +2653,17 @@ export default function App() {
                               <Receipt size={14} style={{ marginRight: "4px", verticalAlign: "middle" }} />
                               Receipt
                             </button>
+
+                            {user.role === "ADMIN" && b.payment?.status === "PENDING_VERIFICATION" && (
+                              <button
+                                type="button"
+                                className="small-btn verify-upi-btn"
+                                disabled={loading}
+                                onClick={() => verifyPendingUpi(b.id)}
+                              >
+                                Mark UPI Paid &amp; Verify
+                              </button>
+                            )}
 
                             {b.payment?.status !== "PAID" && user.role === "CUSTOMER" && (
                               <button
@@ -2689,10 +2767,29 @@ export default function App() {
               <div className="scan-result">
                 <CheckCircle2 size={24} />
                 <h3>{scanResult.message}</h3>
+                {scanResult.needsPaymentVerification && (
+                  <div className="scan-payment-warning">
+                    <span className="status status-pending-verification">PAYMENT PENDING VERIFICATION</span>
+                    <p>Check the UPI receipt against the bank/UPI transaction before approving. Entry is not valid yet.</p>
+                  </div>
+                )}
                 <p>Booking: {scanResult.booking.bookingCode}</p>
                 <p>Vehicle: {scanResult.booking.vehicleNumber}</p>
                 <p>Customer: {scanResult.booking.customer}</p>
                 <p>Slot: {scanResult.booking.slot}</p>
+                {scanResult.booking.paymentStatus && (
+                  <p>Payment: {scanResult.booking.paymentStatus}</p>
+                )}
+                {scanResult.needsPaymentVerification && (
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    disabled={loading}
+                    onClick={() => verifyPendingUpi(scanResult.booking.id)}
+                  >
+                    {loading ? "Verifying..." : "Mark UPI Paid & Verify"}
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -22,6 +22,7 @@ enum BookingStatus {
 
 enum PaymentStatus {
   PENDING
+  PENDING_VERIFICATION
   PAID
   FAILED
   REFUNDED

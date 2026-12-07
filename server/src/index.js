@@ -395,7 +395,7 @@ app.post("/api/public/bookings/confirm", asyncRoute(async (req, res) => {
         payment: {
           create: {
             amount: totalAmount,
-            status: "PAID",
+            status: "PENDING_VERIFICATION",
             provider: "UPI"
           }
         }
@@ -500,6 +500,40 @@ app.get("/api/bookings/:id/ticket", auth, asyncRoute(async (req, res) => {
     booking: {
       ...booking,
       qrData
+    }
+  });
+}));
+
+app.post("/api/security/bookings/:bookingId/verify-upi", auth, allow("ADMIN", "SECURITY"), asyncRoute(async (req, res) => {
+  const { bookingId } = req.params;
+  const result = await prisma.$transaction(async (tx) => {
+    const paymentUpdate = await tx.payment.updateMany({
+      where: {
+        bookingId,
+        provider: "UPI",
+        status: "PENDING_VERIFICATION"
+      },
+      data: { status: "PAID" }
+    });
+    if (paymentUpdate.count !== 1) return null;
+
+    return tx.booking.update({
+      where: { id: bookingId },
+      data: { status: "CONFIRMED" },
+      include: { slot: true, payment: true }
+    });
+  });
+
+  if (!result) {
+    return res.status(409).json({ message: "This booking is not awaiting UPI verification." });
+  }
+
+  res.json({
+    message: "UPI payment verified. Scan again to check the vehicle in.",
+    booking: {
+      ...result,
+      customer: result.customerName || result.customerPhone || "Customer",
+      payment: { ...result.payment, method: result.payment.provider }
     }
   });
 }));
@@ -666,7 +700,28 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
     include: { user: true, slot: true, payment: true }
   });
 
-  if (!booking || booking.status !== "CONFIRMED" || booking.payment?.status !== "PAID") {
+  if (!booking) {
+    return res.status(400).json({ message: "Invalid ticket or payment not confirmed" });
+  }
+
+  const bookingDetails = {
+    id: booking.id,
+    bookingCode: booking.bookingCode,
+    vehicleNumber: booking.vehicleNumber,
+    customer: booking.customerName || booking.user?.name || booking.customerPhone || "Customer",
+    slot: booking.slot.slotNumber,
+    paymentStatus: booking.payment?.status || "PENDING"
+  };
+
+  if (booking.payment?.status === "PENDING_VERIFICATION") {
+    return res.json({
+      message: "UPI payment is awaiting Gate/Admin verification. Do not allow entry yet.",
+      needsPaymentVerification: true,
+      booking: bookingDetails
+    });
+  }
+
+  if (booking.status !== "CONFIRMED" || booking.payment?.status !== "PAID") {
     return res.status(400).json({ message: "Invalid ticket or payment not confirmed" });
   }
 
@@ -698,12 +753,7 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
 
   res.json({
     message: action === "CHECK_IN" ? "Vehicle checked in" : "Vehicle checked out",
-    booking: {
-      bookingCode: booking.bookingCode,
-      vehicleNumber: booking.vehicleNumber,
-      customer: booking.customerName || booking.user?.name || booking.customerPhone || "Customer",
-      slot: booking.slot.slotNumber
-    }
+    booking: bookingDetails
   });
 }));
 

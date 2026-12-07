@@ -471,6 +471,7 @@ td .mono { font-size: 10px; color: #d9e7f5; }
 .status-paid, .status-available, .status-confirmed, .status-checked_in { color: #6de0ad; background: #0d2923; border-color: #1c4a3c; }
 .status-occupied { color: #f28a92; background: #2b181d; border-color: #58363a; }
 .status-pending { color: #f0c16e; background: #2b2314; border-color: #4b3b20; }
+.status-pending_verification, .status-pending-verification { color: #ffc078; background: #352313; border-color: #815323; }
 .status-completed, .status-cancelled { color: #aab6c6; background: #1c2532; border-color: #303b4b; }
 .small-btn { padding: 7px 9px; font-size: 10px; color: #b7dff5; background: #122335; border-color: #243d55; margin: 2px; }
 .small-btn:hover { background: #19314a; border-color: #376080; }
@@ -488,7 +489,10 @@ td .mono { font-size: 10px; color: #d9e7f5; }
 .scanner-panel form { margin-top: 20px; }
 .scan-result { margin-top: 20px; padding: 17px; border: 1px solid #20543f; background: #0d251f; border-radius: 10px; color: #70dfad; }
 .scan-result p { font-size: 11px; color: #c4d6ce; }
-
+.scan-payment-warning { margin: 12px 0; padding: 12px; border: 1px solid #815323; border-radius: 9px; background: #352313; color: #ffd39a; }
+.scan-payment-warning p { margin: 8px 0 0; color: #ffd39a; line-height: 1.5; }
+.verify-upi-btn { color: #ffd39a; background: #352313; border-color: #815323; }
+.public-payment-warning { margin: 14px 0 0; line-height: 1.5; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 30; background: #02050bdc; display: grid; place-items: center; padding: 20px; overflow-y: auto; backdrop-filter: blur(5px); animation: fadeSlideUp 220ms ease backwards; }
 .ticket-modal { position: relative; width: min(100%, 410px); padding: 25px; border: 1px solid #2a3a50; border-radius: 15px; background: #0d1322; text-align: center; box-shadow: 0 24px 80px #0009; animation: modalPop 460ms cubic-bezier(.2, .9, .25, 1.2) both; }
 .modal-close { position: absolute; top: 9px; right: 12px; border: 0; background: transparent; color: #aab7c8; font-size: 24px; }
