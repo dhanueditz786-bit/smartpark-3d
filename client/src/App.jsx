@@ -12,6 +12,12 @@ const apiUrl = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:400
   .replace(/\/+$/, "");
 const API = /\/api$/i.test(apiUrl) ? apiUrl : `${apiUrl}/api`;
 
+function isCustomerBookingLocation() {
+  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  return pathname === "/book" ||
+    new URLSearchParams(window.location.search).get("mode") === "customer";
+}
+
 function BrandLogo({ size = 42, className = "" }) {
   const gradientId = `brand-gradient-${React.useId().replace(/:/g, "")}`;
   return (
@@ -268,10 +274,7 @@ export default function App() {
   const [splashVisible, setSplashVisible] = useState(true);
   const [splashExiting, setSplashExiting] = useState(false);
   const [page, setPage] = useState("dashboard");
-  const [publicBookingMode, setPublicBookingMode] = useState(() =>
-    window.location.pathname.replace(/\/+$/, "") === "/book" ||
-    new URLSearchParams(window.location.search).get("mode") === "customer"
-  );
+  const [publicBookingMode, setPublicBookingMode] = useState(isCustomerBookingLocation);
   const [mode, setMode] = useState("login");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -442,10 +445,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      setPublicBookingMode(
-        window.location.pathname.replace(/\/+$/, "") === "/book" ||
-        new URLSearchParams(window.location.search).get("mode") === "customer"
-      );
+      setPublicBookingMode(isCustomerBookingLocation());
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);

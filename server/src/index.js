@@ -9,6 +9,7 @@ import crypto from "crypto";
 import nodemailer from "nodemailer";
 import Razorpay from "razorpay";
 import QRCode from "qrcode";
+import { fileURLToPath } from "url";
 import { z } from "zod";
 import { prisma, safeUser } from "./lib.js";
 import { auth, allow } from "./middleware.js";
@@ -17,6 +18,7 @@ import settingsRoutes from "./routes/settings.js";
 import walkinRoutes from "./routes/walkins.js";
 
 const app = express();
+const clientDistPath = fileURLToPath(new URL("../../client/dist", import.meta.url));
 
 app.use(helmet());
 const allowedOrigins = (process.env.CLIENT_ORIGIN || process.env.CLIENT_URL || "http://localhost:5173")
@@ -756,6 +758,16 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
     booking: bookingDetails
   });
 }));
+
+app.use(express.static(clientDistPath));
+app.get("/{*path}", (req, res, next) => {
+  if (req.path === "/api" || req.path.startsWith("/api/")) {
+    return next();
+  }
+  res.sendFile(fileURLToPath(new URL("../../client/dist/index.html", import.meta.url)), (error) => {
+    if (error) next(error);
+  });
+});
 
 app.use((err, req, res, next) => {
   console.error(err);
