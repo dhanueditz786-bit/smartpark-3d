@@ -83,23 +83,24 @@ model ParkingSlot {
 }
 
 model Booking {
-  id            String        @id @default(cuid())
-  bookingCode   String        @unique
-  qrToken       String        @unique
-  userId        String
-  slotId        String
-  vehicleType   VehicleType
-  vehicleNumber String
-  customerName  String?
-  customerPhone String?
-  startTime     DateTime
-  endTime       DateTime
-  totalAmount   Int
-  status        BookingStatus @default(PENDING)
-  user          User          @relation(fields: [userId], references: [id])
-  slot          ParkingSlot   @relation(fields: [slotId], references: [id])
-  payment       Payment?
-  createdAt     DateTime      @default(now())
+  id              String        @id @default(cuid())
+  bookingCode     String        @unique
+  qrToken         String        @unique
+  userId          String?
+  slotId          String
+  vehicleType     VehicleType
+  vehicleCategory String?
+  vehicleNumber   String
+  customerName    String?
+  customerPhone   String?
+  startTime       DateTime
+  endTime         DateTime
+  totalAmount     Int
+  status          BookingStatus @default(PENDING)
+  user            User?         @relation(fields: [userId], references: [id])
+  slot            ParkingSlot   @relation(fields: [slotId], references: [id])
+  payment         Payment?
+  createdAt       DateTime      @default(now())
 }
 
 model Payment {

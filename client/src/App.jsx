@@ -92,6 +92,11 @@ const WALKIN_VEHICLE_CATEGORIES = {
   EV: { label: "EV", hourlyRate: 80, apiType: "CAR" }
 };
 
+const CUSTOMER_BOOKING_CATEGORIES = {
+  ...WALKIN_VEHICLE_CATEGORIES,
+  BIKE: { label: "Bike", apiType: "BIKE" }
+};
+
 function getWalkinApiType(category) {
   return WALKIN_VEHICLE_CATEGORIES[category]?.apiType || category;
 }
@@ -263,6 +268,10 @@ export default function App() {
   const [splashVisible, setSplashVisible] = useState(true);
   const [splashExiting, setSplashExiting] = useState(false);
   const [page, setPage] = useState("dashboard");
+  const [publicBookingMode, setPublicBookingMode] = useState(() =>
+    window.location.pathname.replace(/\/+$/, "") === "/book" ||
+    new URLSearchParams(window.location.search).get("mode") === "customer"
+  );
   const [mode, setMode] = useState("login");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -321,6 +330,13 @@ export default function App() {
   const [newSlot, setNewSlot] = useState({
     slotNumber: "", floor: 1, vehicleType: "CAR", pricePerHour: 50
   });
+  const [publicBookingForm, setPublicBookingForm] = useState({
+    vehicleNumber: "", phone: "", customerName: "",
+    vehicleCategory: "HATCHBACK_SEDAN", slotId: "", hours: 1
+  });
+  const [publicPaymentDraft, setPublicPaymentDraft] = useState(null);
+  const [publicPass, setPublicPass] = useState(null);
+  const [ownerQrAvailable, setOwnerQrAvailable] = useState(true);
 
   const [scanResult, setScanResult] = useState(null);
   const totalSlotsCount = useCountUp(overview?.slots ?? slots.length);
@@ -425,11 +441,39 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user) loadData(splashVisible);
-  }, [user]);
+    const handlePopState = () => {
+      setPublicBookingMode(
+        window.location.pathname.replace(/\/+$/, "") === "/book" ||
+        new URLSearchParams(window.location.search).get("mode") === "customer"
+      );
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
-    if (!user || user.role !== "ADMIN") return;
+    if (!publicBookingMode) return undefined;
+    let active = true;
+    Promise.all([request("/slots"), request("/settings/upi")])
+      .then(([slotData, config]) => {
+        if (!active) return;
+        setSlots(slotData.slots || []);
+        setUpiConfig(config);
+      })
+      .catch(error => {
+        if (active) setMessage(error.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [publicBookingMode]);
+
+  useEffect(() => {
+    if (user && !publicBookingMode) loadData(splashVisible);
+  }, [user, publicBookingMode]);
+
+  useEffect(() => {
+    if (!user || user.role !== "ADMIN" || publicBookingMode) return;
     if (page === "analytics" || page === "dashboard") {
       const startupRequest = splashVisible;
       request(`/slots/analytics?year=${analyticsYear}`)
@@ -441,7 +485,7 @@ export default function App() {
           }
         });
     }
-  }, [user, page, analyticsYear]);
+  }, [user, page, analyticsYear, publicBookingMode]);
 
   useEffect(() => {
     if (!user || user.role !== "ADMIN" || page !== "users") return undefined;
@@ -463,7 +507,7 @@ export default function App() {
   }, [user, page]);
 
   useEffect(() => {
-    if (!user || user.role !== "ADMIN") return;
+    if (!user || user.role !== "ADMIN" || publicBookingMode) return;
     const startupRequest = splashVisible;
     request("/settings/upi")
       .then(config => {
@@ -474,7 +518,7 @@ export default function App() {
         console.error("UPI settings refresh failed:", error);
         if (!startupRequest) setMessage(error.message);
       });
-  }, [user]);
+  }, [user, publicBookingMode]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
@@ -901,19 +945,26 @@ export default function App() {
   function printReceiptReceipt(item) {
     if (!item) return;
 
+    const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      "\"": "&quot;",
+      "'": "&#39;"
+    })[character]);
     const qrSvgEl = document.querySelector(".smart-Receipt-card svg");
     const qrSvgHtml = qrSvgEl ? qrSvgEl.outerHTML : "";
     const verifyCode = item.qrToken || item.bookingCode || "";
-    const phoneNo = item.phone || item.user?.phone || "—";
-    const entryTime = new Date(item.startTime || Date.now()).toLocaleString("en-IN");
+    const phoneNo = escapeHtml(item.phone || item.user?.phone || "—");
+    const entryTime = escapeHtml(new Date(item.startTime || Date.now()).toLocaleString("en-IN"));
     const categoryRow = item.vehicleCategory
-      ? `<p><span>Vehicle Category</span><strong>${item.vehicleCategory}</strong></p>`
+      ? `<p><span>Vehicle Category</span><strong>${escapeHtml(item.vehicleCategory)}</strong></p>`
       : "";
     const hourlyRateRow = item.hourlyRateRupees
-      ? `<p><span>Hourly Rate</span><strong>₹${item.hourlyRateRupees}/hr</strong></p>`
+      ? `<p><span>Hourly Rate</span><strong>₹${escapeHtml(item.hourlyRateRupees)}/hr</strong></p>`
       : "";
     const transactionRow = item.payment?.utr
-      ? `<p><span>UPI Transaction ID / UTR</span><strong>${item.payment.utr}</strong></p>`
+      ? `<p><span>UPI Transaction ID / UTR</span><strong>${escapeHtml(item.payment.utr)}</strong></p>`
       : "";
 
     const printWin = window.open("", "_blank", "width=440,height=680");
@@ -926,7 +977,7 @@ export default function App() {
       <!doctype html>
       <html>
         <head>
-          <title>SmartPark 3D - Receipt (${item.bookingCode || ""})</title>
+          <title>SmartPark 3D - Receipt (${escapeHtml(item.bookingCode || "")})</title>
           <style>
             * { box-sizing: border-box; font-family: Arial, sans-serif; }
             body {
@@ -1048,29 +1099,29 @@ export default function App() {
                   <div style="font-size:11px;color:#64748b;">SMART PARKING Receipt</div>
                 </div>
               </div>
-              <div class="badge">${item.payment?.status || "PAID"} · ${item.payment?.method || "CASH"}</div>
+              <div class="badge">${escapeHtml(item.payment?.status || "PAID")} · ${escapeHtml(item.payment?.method || "CASH")}</div>
             </div>
 
             <div class="highlight">
               <div>
                 <small>Car Number</small>
-                <strong>${item.vehicleNumber || "—"}</strong>
+                <strong>${escapeHtml(item.vehicleNumber || "—")}</strong>
               </div>
               <div style="text-align:right;">
                 <small>Slot Number</small>
-                <strong>${item.slot?.slotNumber || "—"}</strong>
+                <strong>${escapeHtml(item.slot?.slotNumber || "—")}</strong>
               </div>
             </div>
 
             <div class="qr-box">
               <div>${qrSvgHtml}</div>
-              <div class="code">${item.bookingCode || ""}</div>
-              <div class="verify">Verify Code: <strong>${verifyCode}</strong></div>
+              <div class="code">${escapeHtml(item.bookingCode || "")}</div>
+              <div class="verify">Verify Code: <strong>${escapeHtml(verifyCode)}</strong></div>
             </div>
 
             <div class="rows">
               <p><span>Phone Number</span><strong>${phoneNo}</strong></p>
-              <p><span>Customer</span><strong>${item.customerName || item.user?.name || "Walk-in"}</strong></p>
+              <p><span>Customer</span><strong>${escapeHtml(item.customerName || item.user?.name || "Walk-in")}</strong></p>
               ${categoryRow}
               ${hourlyRateRow}
               <p><span>Amount Paid</span><strong>${money(item.totalAmount)}</strong></p>
@@ -1185,6 +1236,322 @@ export default function App() {
     } catch (error) {
       setMessage(error.message);
     }
+  }
+
+  function openPublicBooking() {
+    window.history.pushState({}, "", "/book");
+    setPublicBookingMode(true);
+    setPublicPaymentDraft(null);
+    setPublicPass(null);
+    setMessage("");
+  }
+
+  function closePublicBooking() {
+    window.history.pushState({}, "", "/");
+    setPublicBookingMode(false);
+    setPublicPaymentDraft(null);
+    setMessage("");
+  }
+
+  function preparePublicPayment(event) {
+    event.preventDefault();
+    const category = CUSTOMER_BOOKING_CATEGORIES[publicBookingForm.vehicleCategory];
+    const slot = slots.find(item => item.id === publicBookingForm.slotId);
+    const hours = Number(publicBookingForm.hours);
+    if (!slot || slot.status !== "AVAILABLE" || !category ||
+        !Number.isInteger(hours) || hours < 1 || hours > 72) {
+      setMessage("Choose an available slot and a valid duration.");
+      return;
+    }
+
+    setMessage("");
+    setPublicPaymentDraft({
+      ...publicBookingForm,
+      vehicleNumber: publicBookingForm.vehicleNumber.trim().toUpperCase(),
+      phone: publicBookingForm.phone.trim(),
+      customerName: publicBookingForm.customerName.trim(),
+      vehicleType: category.apiType,
+      amountPaise: hours * slot.pricePerHour,
+      slotNumber: slot.slotNumber,
+      floor: slot.floor,
+      hours
+    });
+  }
+
+  async function confirmPublicPayment() {
+    if (!publicPaymentDraft) return;
+    setLoading(true);
+    setMessage("");
+    try {
+      const data = await request("/public/bookings/confirm", {
+        method: "POST",
+        body: JSON.stringify({
+          slotId: publicPaymentDraft.slotId,
+          vehicleType: publicPaymentDraft.vehicleType,
+          vehicleCategory: publicPaymentDraft.vehicleCategory,
+          vehicleNumber: publicPaymentDraft.vehicleNumber,
+          phone: publicPaymentDraft.phone,
+          customerName: publicPaymentDraft.customerName,
+          hours: publicPaymentDraft.hours
+        })
+      });
+      const booking = {
+        ...data.booking,
+        hourlyRateRupees: publicPaymentDraft.amountPaise / publicPaymentDraft.hours / 100
+      };
+      setPublicPass(booking);
+      setPublicPaymentDraft(null);
+      setSlots(current => current.map(slot =>
+        slot.id === booking.slotId ? { ...slot, status: "OCCUPIED" } : slot
+      ));
+    } catch (error) {
+      setMessage(error.message);
+      if (error.message.includes("no longer available")) {
+        setPublicPaymentDraft(null);
+        try {
+          const slotData = await request("/slots");
+          setSlots(slotData.slots || []);
+        } catch (refreshError) {
+          console.error("Public slot refresh failed:", refreshError);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const publicCategory = CUSTOMER_BOOKING_CATEGORIES[publicBookingForm.vehicleCategory];
+  const publicAvailableSlots = slots.filter(slot =>
+    slot.status === "AVAILABLE" && slot.vehicleType === publicCategory?.apiType
+  );
+  const publicSelectedSlot = publicAvailableSlots.find(slot => slot.id === publicBookingForm.slotId);
+  const publicAmountPaise = publicSelectedSlot
+    ? Number(publicBookingForm.hours || 0) * publicSelectedSlot.pricePerHour
+    : 0;
+  const publicUpiLink = publicPaymentDraft
+    ? `upi://pay?${new URLSearchParams({
+        pa: upiConfig.upiId,
+        pn: "SmartPark",
+        am: (publicPaymentDraft.amountPaise / 100).toFixed(2),
+        cu: "INR",
+        tn: publicPaymentDraft.vehicleNumber
+      }).toString()}`
+    : "";
+
+  if (publicBookingMode) {
+    return (
+      <>
+        <main className="self-booking-page">
+          <header className="self-booking-header">
+            <BrandLogo size={42} />
+            <div>
+              <strong>SmartPark 3D</strong>
+              <small>Customer self-booking</small>
+            </div>
+            <button type="button" className="secondary-btn" onClick={closePublicBooking}>Login</button>
+          </header>
+
+          <section className="self-booking-card">
+            {publicPass ? (
+              <div className="public-pass smart-Receipt-card">
+                <div className="self-booking-heading">
+                  <span className="eyebrow">PAYMENT CONFIRMED</span>
+                  <h1>Your parking pass is ready</h1>
+                  <p>Show this scannable QR at the gate security scanner.</p>
+                </div>
+                <div className="public-pass-qr">
+                  <QRCodeSVG value={publicPass.qrToken || publicPass.bookingCode} size={210} />
+                </div>
+                <strong className="public-booking-code">{publicPass.bookingCode}</strong>
+                <div className="public-pass-details">
+                  <p><span>Vehicle</span><b>{publicPass.vehicleNumber}</b></p>
+                  <p><span>Slot</span><b>{publicPass.slot?.slotNumber}</b></p>
+                  <p><span>Phone</span><b>{publicPass.phone}</b></p>
+                  {publicPass.customerName && <p><span>Customer</span><b>{publicPass.customerName}</b></p>}
+                  <p><span>Category</span><b>{publicPass.vehicleCategory}</b></p>
+                  <p><span>Amount paid</span><b>{money(publicPass.totalAmount)}</b></p>
+                  <p><span>Payment status</span><b>{publicPass.payment?.status}</b></p>
+                </div>
+                <div className="public-pass-actions">
+                  <button type="button" className="primary-btn" onClick={() => printReceiptReceipt(publicPass)}>
+                    Print Pass
+                  </button>
+                  <button type="button" className="secondary-btn" onClick={() => printReceiptReceipt(publicPass)}>
+                    Save Receipt as PDF
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="self-booking-heading">
+                  <span className="eyebrow">NO ACCOUNT REQUIRED</span>
+                  <h1>Book parking from your phone</h1>
+                  <p>Choose an available slot, pay with UPI, and get your digital gate pass.</p>
+                </div>
+
+                <form className="self-booking-form" onSubmit={preparePublicPayment}>
+                  <label>
+                    Vehicle number *
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={20}
+                      placeholder="MH12AB1234"
+                      autoCapitalize="characters"
+                      value={publicBookingForm.vehicleNumber}
+                      disabled={Boolean(publicPaymentDraft)}
+                      onChange={event => setPublicBookingForm({
+                        ...publicBookingForm,
+                        vehicleNumber: event.target.value.toUpperCase()
+                      })}
+                    />
+                  </label>
+                  <label>
+                    Phone number *
+                    <input
+                      required
+                      type="tel"
+                      minLength={5}
+                      maxLength={30}
+                      inputMode="tel"
+                      placeholder="9876543210"
+                      autoComplete="tel"
+                      value={publicBookingForm.phone}
+                      disabled={Boolean(publicPaymentDraft)}
+                      onChange={event => setPublicBookingForm({
+                        ...publicBookingForm,
+                        phone: event.target.value
+                      })}
+                    />
+                  </label>
+                  <label>
+                    Customer name (optional)
+                    <input
+                      maxLength={100}
+                      placeholder="Your name"
+                      autoComplete="name"
+                      value={publicBookingForm.customerName}
+                      disabled={Boolean(publicPaymentDraft)}
+                      onChange={event => setPublicBookingForm({
+                        ...publicBookingForm,
+                        customerName: event.target.value
+                      })}
+                    />
+                  </label>
+                  <label>
+                    Vehicle category *
+                    <select
+                      value={publicBookingForm.vehicleCategory}
+                      disabled={Boolean(publicPaymentDraft)}
+                      onChange={event => setPublicBookingForm({
+                        ...publicBookingForm,
+                        vehicleCategory: event.target.value,
+                        slotId: ""
+                      })}
+                    >
+                      {Object.entries(CUSTOMER_BOOKING_CATEGORIES).map(([key, category]) => (
+                        <option key={key} value={key}>{category.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Available parking slot *
+                    <select
+                      required
+                      value={publicBookingForm.slotId}
+                      disabled={Boolean(publicPaymentDraft)}
+                      onChange={event => setPublicBookingForm({
+                        ...publicBookingForm,
+                        slotId: event.target.value
+                      })}
+                    >
+                      <option value="">Select an available slot</option>
+                      {publicAvailableSlots.map(slot => (
+                        <option key={slot.id} value={slot.id}>
+                          {slot.slotNumber} · Floor {slot.floor} · {money(slot.pricePerHour)}/hour
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Duration (hours) *
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      max="72"
+                      step="1"
+                      value={publicBookingForm.hours}
+                      disabled={Boolean(publicPaymentDraft)}
+                      onChange={event => setPublicBookingForm({
+                        ...publicBookingForm,
+                        hours: Number(event.target.value)
+                      })}
+                    />
+                  </label>
+
+                  <div className="public-total">
+                    <span>Total amount</span>
+                    <strong>{money(publicAmountPaise)}</strong>
+                  </div>
+
+                  {!publicPaymentDraft ? (
+                    <button
+                      type="submit"
+                      className="primary-btn full"
+                      disabled={!publicAvailableSlots.length || publicAmountPaise <= 0}
+                    >
+                      Proceed to UPI Pay ({money(publicAmountPaise)})
+                    </button>
+                  ) : (
+                    <button type="button" className="secondary-btn full" onClick={() => setPublicPaymentDraft(null)}>
+                      Edit booking details
+                    </button>
+                  )}
+                  {!publicAvailableSlots.length && (
+                    <p className="empty">No available slots for this vehicle category right now.</p>
+                  )}
+                </form>
+
+                {publicPaymentDraft && (
+                  <section className="public-upi-panel">
+                    <h2>Pay ₹{(publicPaymentDraft.amountPaise / 100).toFixed(2)} with UPI</h2>
+                    <p>Pay first using your UPI app or scan the QR, then confirm below to receive your pass.</p>
+                    <a className="primary-btn full" href={publicUpiLink}>
+                      Pay Now via GPay / PhonePe / Paytm
+                    </a>
+                    <div className="owner-upi-card">
+                      <strong>Scan SmartPark's UPI QR</strong>
+                      {ownerQrAvailable ? (
+                        <img
+                          src="/my-upi-qr.png"
+                          alt="SmartPark owner UPI QR code"
+                          onError={() => setOwnerQrAvailable(false)}
+                        />
+                      ) : (
+                        <QRCodeSVG value={publicUpiLink} size={210} />
+                      )}
+                      <small>Use the exact amount shown above.</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="primary-btn full"
+                      disabled={loading}
+                      onClick={confirmPublicPayment}
+                    >
+                      {loading ? "Confirming payment..." : "I Have Paid — Get My Parking Pass"}
+                    </button>
+                    <small className="payment-attestation">Only confirm after completing the UPI payment.</small>
+                  </section>
+                )}
+              </>
+            )}
+            {message && <div className="notice" role="status">{message}</div>}
+          </section>
+        </main>
+        {splashVisible && <StartupSplash exiting={splashExiting} />}
+      </>
+    );
   }
 
   if (!user) {
@@ -1312,6 +1679,16 @@ export default function App() {
                   {loading ? "Please wait..." : mode === "login" ? "Login to account" : "Create account"}
                 </button>
               </form>
+            )}
+
+            {mode === "login" && (
+              <button type="button" className="self-booking-shortcut" onClick={openPublicBooking}>
+                <ParkingSquare size={19} />
+                <span>
+                  <strong>Customer Self-Booking</strong>
+                  <small>Book &amp; Pay on Phone — no login required</small>
+                </span>
+              </button>
             )}
 
             <div className="auth-switch">

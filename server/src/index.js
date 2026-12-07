@@ -63,6 +63,24 @@ const registerSchema = z.object({
   password: z.string().min(6)
 });
 
+const publicBookingSchema = z.object({
+  slotId: z.string().min(1),
+  vehicleType: z.enum(["CAR", "BIKE"]),
+  vehicleCategory: z.enum(["HATCHBACK_SEDAN", "SUV", "LUXURY_SPORTS", "EV", "BIKE"]),
+  vehicleNumber: z.string().trim().min(2).max(20),
+  phone: z.string().trim().min(5).max(30),
+  customerName: z.string().trim().max(100).optional(),
+  hours: z.number().int().min(1).max(72)
+});
+
+const publicVehicleCategoryLabels = {
+  HATCHBACK_SEDAN: "Hatchback/Sedan",
+  SUV: "SUV",
+  LUXURY_SPORTS: "Luxury/Sports Car",
+  EV: "EV",
+  BIKE: "Bike"
+};
+
 app.get("/api/health", (req, res) => {
   res.json({ status: "SmartPark 3D API running" });
 });
@@ -328,6 +346,78 @@ app.get("/api/slots/analytics", auth, allow("ADMIN"), asyncRoute(async (req, res
   });
 }));
 
+app.post("/api/public/bookings/confirm", asyncRoute(async (req, res) => {
+  const parsed = publicBookingSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: "Enter valid customer, vehicle, duration, and slot details." });
+  }
+
+  const data = parsed.data;
+  const expectedVehicleType = data.vehicleCategory === "BIKE" ? "BIKE" : "CAR";
+  if (data.vehicleType !== expectedVehicleType) {
+    return res.status(400).json({ message: "Selected category does not match the vehicle type." });
+  }
+
+  const booking = await prisma.$transaction(async (tx) => {
+    const activeBooking = await tx.booking.findFirst({
+      where: {
+        slotId: data.slotId,
+        status: { notIn: ["COMPLETED", "CANCELLED"] }
+      },
+      select: { id: true }
+    });
+    if (activeBooking) return null;
+
+    const claimedSlot = await tx.parkingSlot.updateMany({
+      where: { id: data.slotId, status: "AVAILABLE", vehicleType: data.vehicleType },
+      data: { status: "OCCUPIED" }
+    });
+    if (claimedSlot.count !== 1) return null;
+
+    const slot = await tx.parkingSlot.findUnique({ where: { id: data.slotId } });
+    const startTime = new Date();
+    const totalAmount = data.hours * slot.pricePerHour;
+    return tx.booking.create({
+      data: {
+        bookingCode: `SP-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
+        qrToken: crypto.randomBytes(24).toString("hex"),
+        userId: null,
+        slotId: slot.id,
+        vehicleType: data.vehicleType,
+        vehicleCategory: publicVehicleCategoryLabels[data.vehicleCategory],
+        vehicleNumber: data.vehicleNumber.toUpperCase(),
+        customerName: data.customerName || null,
+        customerPhone: data.phone,
+        startTime,
+        endTime: new Date(startTime.getTime() + data.hours * 60 * 60 * 1000),
+        totalAmount,
+        status: "CONFIRMED",
+        payment: {
+          create: {
+            amount: totalAmount,
+            status: "PAID",
+            provider: "UPI"
+          }
+        }
+      },
+      include: { slot: true, payment: true }
+    });
+  });
+
+  if (!booking) {
+    return res.status(409).json({ message: "That slot is no longer available. Choose another slot." });
+  }
+
+  res.status(201).json({
+    booking: {
+      ...booking,
+      phone: data.phone,
+      vehicleCategory: publicVehicleCategoryLabels[data.vehicleCategory],
+      payment: { ...booking.payment, method: "UPI" }
+    }
+  });
+}));
+
 app.post("/api/bookings", auth, allow("CUSTOMER"), asyncRoute(async (req, res) => {
   const { slotId, vehicleType, vehicleNumber, startTime, endTime } = req.body;
 
@@ -447,8 +537,8 @@ app.get("/api/admin/bookings", auth, allow("ADMIN"), asyncRoute(async (req, res)
   res.json({
     bookings: bookings.map((booking) => ({
       ...booking,
-      customerName: booking.customerName || booking.user.name,
-      phone: booking.customerPhone || booking.user.phone,
+      customerName: booking.customerName || booking.user?.name || "Guest customer",
+      phone: booking.customerPhone || booking.user?.phone,
       isWalkin: Boolean(booking.customerPhone),
       payment: booking.payment
         ? {
@@ -611,7 +701,7 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
     booking: {
       bookingCode: booking.bookingCode,
       vehicleNumber: booking.vehicleNumber,
-      customer: booking.customerName || booking.user.name,
+      customer: booking.customerName || booking.user?.name || booking.customerPhone || "Customer",
       slot: booking.slot.slotNumber
     }
   });

@@ -88,6 +88,100 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   box-shadow: 0 25px 80px #0005;
   animation: fadeSlideUp 560ms cubic-bezier(.2, .75, .25, 1) backwards;
 }
+.self-booking-shortcut {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid #176a60;
+  border-radius: 11px;
+  background: linear-gradient(110deg, #0d2928, #10243a);
+  color: #7ce8c0;
+  text-align: left;
+}
+.self-booking-shortcut span { display: grid; gap: 3px; }
+.self-booking-shortcut strong { color: #e6fff6; font-size: 13px; }
+.self-booking-shortcut small { color: #a4c9c2; font-size: 10px; }
+.self-booking-page {
+  min-height: 100vh;
+  padding: 16px;
+  background:
+    radial-gradient(ellipse at 50% 0, #133a59 0, transparent 42%),
+    var(--bg);
+}
+.self-booking-header {
+  display: flex;
+  width: min(100%, 620px);
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto 18px;
+}
+.self-booking-header > div { display: grid; gap: 3px; flex: 1; }
+.self-booking-header strong { color: #f8fafc; font-size: 15px; }
+.self-booking-header small { color: var(--muted); font-size: 10px; }
+.self-booking-header .secondary-btn { padding: 9px 12px; }
+.self-booking-card {
+  width: min(100%, 620px);
+  margin: 0 auto;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #0d1322;
+  box-shadow: 0 25px 80px #0005;
+}
+.self-booking-heading { margin-bottom: 20px; }
+.self-booking-heading h1 { margin: 8px 0; color: #f8fafc; font-size: clamp(24px, 6vw, 34px); line-height: 1.15; }
+.self-booking-heading p { margin: 0; color: #a6b3c6; font-size: 13px; line-height: 1.6; }
+.self-booking-form { display: grid; grid-template-columns: 1fr; gap: 0 14px; }
+.self-booking-form label { margin: 9px 0; }
+.self-booking-form input, .self-booking-form select { min-height: 48px; margin-top: 7px; font-size: 15px; }
+.public-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 15px;
+  border: 1px solid #1d5948;
+  border-radius: 10px;
+  background: #0d211d;
+  color: #b7c9c4;
+}
+.public-total strong { color: #7ce8c0; font-size: 20px; }
+.public-upi-panel {
+  display: grid;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.public-upi-panel h2 { margin: 0; color: #f8fafc; font-size: 19px; }
+.public-upi-panel > p { margin: 0; color: #a6b3c6; font-size: 12px; line-height: 1.6; }
+.owner-upi-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #1d5948;
+  border-radius: 12px;
+  background: #0d211d;
+  text-align: center;
+}
+.owner-upi-card strong { color: #e6fff6; font-size: 13px; }
+.owner-upi-card img { width: 210px; height: 210px; padding: 5px; border-radius: 8px; background: white; object-fit: contain; }
+.owner-upi-card > svg { padding: 5px; border-radius: 8px; background: white; }
+.owner-upi-card small, .payment-attestation { color: var(--muted); font-size: 10px; text-align: center; }
+.public-pass { text-align: center; }
+.public-pass-qr { display: inline-flex; margin: 8px auto; padding: 12px; border-radius: 12px; background: white; }
+.public-booking-code { display: block; margin: 4px 0 18px; color: var(--cyan); font-family: "JetBrains Mono", monospace; font-size: 18px; letter-spacing: 1px; }
+.public-pass-details { padding: 8px 14px; border: 1px solid var(--border); border-radius: 11px; background: #080e1a; text-align: left; }
+.public-pass-details p { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 0; border-bottom: 1px solid #1e293b; font-size: 12px; }
+.public-pass-details p:last-child { border-bottom: 0; }
+.public-pass-details span { color: var(--muted); }
+.public-pass-details b { color: #f8fafc; text-align: right; overflow-wrap: anywhere; }
+.public-pass-actions { display: grid; gap: 10px; margin-top: 15px; }
+.public-pass-actions > * { width: 100%; }
 .otp-modal { animation: modalPop 520ms cubic-bezier(.2, .9, .25, 1.2) both; }
 .auth-symbol { height: 50px; width: 50px; display: grid; place-items: center; color: var(--cyan); border-radius: 13px; background: #102b40; }
 .auth-card h2 { font-size: 25px; margin: 23px 0 8px; }
@@ -616,6 +710,9 @@ td .mono { font-size: 10px; color: #d9e7f5; }
   .hero-stats { margin-top: 25px; gap: 25px; }
   .auth-right { padding: 20px; }
   .auth-card { padding: 25px; }
+  .self-booking-page { padding: 12px; }
+  .self-booking-card { padding: 18px; }
+  .self-booking-heading h1 { font-size: 26px; }
   .auth-brand-row { align-items: flex-start; }
   .auth-brand-row .install-btn span, .topbar-actions .install-btn span { display: none; }
   .install-btn { width: 34px; min-width: 34px; padding: 7px; }
