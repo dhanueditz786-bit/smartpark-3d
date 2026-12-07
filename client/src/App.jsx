@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import dpLogo from "../public/DP_logo.png";
 import {
   CarFront, ShieldCheck, LayoutDashboard, LogOut,
   Wallet, ParkingSquare, CheckCircle2,
@@ -13,27 +12,28 @@ const apiUrl = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:400
   .replace(/\/+$/, "");
 const API = /\/api$/i.test(apiUrl) ? apiUrl : `${apiUrl}/api`;
 
-function SmartParkLogo({ size = 42, className = "" }) {
-  function handleImageError(event) {
-    const image = event.currentTarget;
-    if (image.dataset.fallbackAttempted) {
-      image.hidden = true;
-      image.removeAttribute("alt");
-      return;
-    }
-    image.dataset.fallbackAttempted = "true";
-    image.src = "/icons/smartpark.svg";
-  }
-
+function BrandLogo({ size = 42, className = "" }) {
+  const gradientId = `brand-gradient-${React.useId().replace(/:/g, "")}`;
   return (
-    <span className={["dp-logo-frame", className].filter(Boolean).join(" ")} style={{ width: size, height: size }}>
-      <img
-        src={dpLogo}
-        alt="SmartPark 3D DP Logo"
-        className="dp-logo-image"
-        onError={handleImageError}
-      />
-    </span>
+    <svg
+      className={["brand-logo", className].filter(Boolean).join(" ")}
+      style={{ width: size, height: size }}
+      viewBox="0 0 100 100"
+      fill="none"
+      role="img"
+      aria-label="SmartPark 3D logo"
+    >
+      <defs>
+        <linearGradient id={gradientId} x1="13" y1="15" x2="83" y2="84" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#38bdf8" />
+          <stop offset="1" stopColor="#10b981" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="50" cy="50" rx="43" ry="24" transform="rotate(-34 50 50)" stroke={`url(#${gradientId})`} strokeOpacity=".65" strokeWidth="2" />
+      <path d="M50 8 79 21v25c0 20-12 36-29 46-17-10-29-26-29-46V21L50 8Z" fill="#07131c" fillOpacity=".82" stroke={`url(#${gradientId})`} strokeWidth="4" strokeLinejoin="round" />
+      <path d="M36 28h19c10 0 16 6 16 15s-6 15-16 15h-7v15H36V28Zm12 10v10h7c3 0 5-1 5-5s-2-5-5-5h-7Z" fill={`url(#${gradientId})`} fillRule="evenodd" clipRule="evenodd" />
+      <circle cx="83" cy="20" r="3" fill="#7ce8c0" />
+    </svg>
   );
 }
 
@@ -43,7 +43,7 @@ function StartupSplash({ exiting }) {
       <div className="splash-brand">
         <div className="splash-logo-wrap">
           <span className="splash-ring" aria-hidden="true" />
-          <SmartParkLogo size={126} className="splash-logo" />
+          <BrandLogo size={126} className="splash-logo" />
         </div>
         <h1 className="splash-title">SmartPark 3D</h1>
       </div>
@@ -945,21 +945,13 @@ export default function App() {
               display: block;
               width: 42px;
               height: 42px;
-              overflow: hidden;
-              border: 1px solid rgba(6, 182, 212, .45);
-              border-radius: 50%;
-              background: transparent;
-              box-shadow: 0 0 14px rgba(6, 182, 212, .3);
+              flex: 0 0 auto;
             }
             .logo-image {
               display: block;
               width: 100%;
               height: 100%;
-              border-radius: 50%;
-              object-fit: cover;
-              mix-blend-mode: lighten;
-              background: transparent;
-              transform: scale(1.28);
+              filter: drop-shadow(0 0 5px rgba(6, 182, 212, .3));
             }
             .badge {
               font-size: 11px;
@@ -1027,12 +1019,13 @@ export default function App() {
             <div class="top">
               <div class="brand">
                 <span class="logo-frame">
-                  <img
-                    class="logo-image"
-                    src="${dpLogo}"
-                    alt="SmartPark 3D DP Logo"
-                    onerror="if(this.dataset.fallbackAttempted){this.hidden=true;this.removeAttribute('alt')}else{this.dataset.fallbackAttempted='true';this.src='/icons/smartpark.svg'}"
-                  />
+                  <svg class="logo-image" viewBox="0 0 100 100" fill="none" role="img" aria-label="SmartPark 3D logo">
+                    <defs><linearGradient id="receipt-brand-gradient" x1="13" y1="15" x2="83" y2="84" gradientUnits="userSpaceOnUse"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#10b981"/></linearGradient></defs>
+                    <ellipse cx="50" cy="50" rx="43" ry="24" transform="rotate(-34 50 50)" stroke="url(#receipt-brand-gradient)" stroke-opacity=".65" stroke-width="2"/>
+                    <path d="M50 8 79 21v25c0 20-12 36-29 46-17-10-29-26-29-46V21L50 8Z" fill="#07131c" fill-opacity=".82" stroke="url(#receipt-brand-gradient)" stroke-width="4" stroke-linejoin="round"/>
+                    <path d="M36 28h19c10 0 16 6 16 15s-6 15-16 15h-7v15H36V28Zm12 10v10h7c3 0 5-1 5-5s-2-5-5-5h-7Z" fill="url(#receipt-brand-gradient)" fill-rule="evenodd" clip-rule="evenodd"/>
+                    <circle cx="83" cy="20" r="3" fill="#7ce8c0"/>
+                  </svg>
                 </span>
                 <div>
                   <div style="font-weight:800;font-size:15px;">SmartPark 3D</div>
@@ -1185,7 +1178,7 @@ export default function App() {
         <div className="auth-left">
           <div className="auth-brand-row">
             <div className="brand">
-              <SmartParkLogo className="brand-icon" size={42} />
+              <BrandLogo className="brand-icon" size={42} />
               <span>SmartPark <b>3D</b></span>
             </div>
             {installPrompt && (
@@ -1431,7 +1424,7 @@ export default function App() {
       )}
       <aside className={`sidebar${mobileNavOpen ? " sidebar-open" : ""}`}>
         <div className="brand">
-          <SmartParkLogo className="brand-icon" size={42} />
+          <BrandLogo className="brand-icon" size={42} />
           <span>SmartPark <b>3D</b></span>
         </div>
         <button type="button" className="drawer-close" aria-label="Close navigation menu" onClick={() => setMobileNavOpen(false)}>
@@ -2160,7 +2153,11 @@ export default function App() {
                   <tbody>
                     {listToRender.map(b => (
                       <tr key={b.id}>
-                        <td><span className="mono">{b.bookingCode}</span></td>
+                        <td className="receipt-id-cell">
+                          <span className="mono receipt-id" title={b.bookingCode || ""}>
+                            {(b.bookingCode || "").length > 9 ? `${b.bookingCode.slice(0, 9)}…` : b.bookingCode || "—"}
+                          </span>
+                        </td>
                         <td><b className="mono">{b.vehicleNumber || "—"}</b></td>
                         <td>{b.phone || b.user?.phone || "—"}</td>
                         <td><b className="mono">{b.slot?.slotNumber || "—"}</b></td>
@@ -2291,7 +2288,7 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setTicket(null)}>
           <div className="ticket-modal" onClick={e => e.stopPropagation()}>
             <button type="button" className="modal-close" onClick={() => setTicket(null)}>×</button>
-            <div className="ticket-brand"><SmartParkLogo size={34} /> SmartPark 3D</div>
+            <div className="ticket-brand"><BrandLogo size={34} /> SmartPark 3D</div>
             <h2>Parking QR Ticket</h2>
             <div className="ticket-qr">
               <QRCodeSVG value={ticket.qrToken || ticket.bookingCode} size={190} />
@@ -2351,7 +2348,7 @@ export default function App() {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <SmartParkLogo className="brand-icon" size={42} />
+                <BrandLogo className="brand-icon" size={42} />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: "16px", lineHeight: 1.1 }}>
                     SmartPark <span style={{ color: "#38bdf8" }}>3D</span>
