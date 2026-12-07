@@ -245,10 +245,24 @@ app.get("/api/auth/admin/users-activity", auth, allow("ADMIN"), asyncRoute(async
 }));
 
 app.get("/api/slots", asyncRoute(async (req, res) => {
-  const slots = await prisma.parkingSlot.findMany({
-    orderBy: [{ floor: "asc" }, { slotNumber: "asc" }]
+  const [slots, activeBookings] = await Promise.all([
+    prisma.parkingSlot.findMany({
+      orderBy: [{ floor: "asc" }, { slotNumber: "asc" }]
+    }),
+    prisma.booking.findMany({
+      where: { status: { notIn: ["COMPLETED", "CANCELLED"] } },
+      select: { slotId: true }
+    })
+  ]);
+  const occupiedSlotIds = new Set(activeBookings.map((booking) => booking.slotId));
+  res.json({
+    slots: slots.map((slot) => ({
+      ...slot,
+      status: occupiedSlotIds.has(slot.id) || slot.status === "BOOKED"
+        ? "OCCUPIED"
+        : slot.status
+    }))
   });
-  res.json({ slots });
 }));
 
 app.get("/api/slots/analytics", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
@@ -325,30 +339,45 @@ app.post("/api/bookings", auth, allow("CUSTOMER"), asyncRoute(async (req, res) =
     return res.status(400).json({ message: "Invalid booking details" });
   }
 
-  const slot = await prisma.parkingSlot.findUnique({ where: { id: slotId } });
+  const booking = await prisma.$transaction(async (tx) => {
+    const activeBooking = await tx.booking.findFirst({
+      where: {
+        slotId,
+        status: { notIn: ["COMPLETED", "CANCELLED"] }
+      },
+      select: { id: true }
+    });
+    if (activeBooking) return null;
 
-  if (!slot || slot.status !== "AVAILABLE" || slot.vehicleType !== vehicleType) {
+    const claimedSlot = await tx.parkingSlot.updateMany({
+      where: { id: slotId, status: "AVAILABLE", vehicleType },
+      data: { status: "OCCUPIED" }
+    });
+    if (claimedSlot.count !== 1) return null;
+
+    const slot = await tx.parkingSlot.findUnique({ where: { id: slotId } });
+    const hours = Math.ceil((end - start) / 3600000);
+    const totalAmount = hours * slot.pricePerHour;
+    return tx.booking.create({
+      data: {
+        bookingCode: "SP-" + crypto.randomBytes(5).toString("hex").toUpperCase(),
+        qrToken: crypto.randomBytes(24).toString("hex"),
+        userId: req.user.id,
+        slotId,
+        vehicleType,
+        vehicleNumber: String(vehicleNumber).toUpperCase(),
+        startTime: start,
+        endTime: end,
+        totalAmount,
+        payment: { create: { amount: totalAmount } }
+      },
+      include: { slot: true, payment: true }
+    });
+  });
+
+  if (!booking) {
     return res.status(400).json({ message: "Parking slot is not available" });
   }
-
-  const hours = Math.ceil((end - start) / 3600000);
-  const totalAmount = hours * slot.pricePerHour;
-
-  const booking = await prisma.booking.create({
-    data: {
-      bookingCode: "SP-" + crypto.randomBytes(5).toString("hex").toUpperCase(),
-      qrToken: crypto.randomBytes(24).toString("hex"),
-      userId: req.user.id,
-      slotId,
-      vehicleType,
-      vehicleNumber: String(vehicleNumber).toUpperCase(),
-      startTime: start,
-      endTime: end,
-      totalAmount,
-      payment: { create: { amount: totalAmount } }
-    },
-    include: { slot: true, payment: true }
-  });
 
   res.status(201).json({ booking });
 }));
@@ -440,6 +469,24 @@ app.post("/api/admin/slots", auth, allow("ADMIN"), asyncRoute(async (req, res) =
   });
 
   res.status(201).json({ slot });
+}));
+
+app.post("/api/admin/slots/:slotId/release", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
+  const { slotId } = req.params;
+  const slot = await prisma.$transaction(async (tx) => {
+    await tx.booking.updateMany({
+      where: {
+        slotId,
+        status: { notIn: ["COMPLETED", "CANCELLED"] }
+      },
+      data: { status: "COMPLETED" }
+    });
+    return tx.parkingSlot.update({
+      where: { id: slotId },
+      data: { status: "AVAILABLE" }
+    });
+  });
+  res.json({ slot });
 }));
 
 app.post("/api/payments/razorpay/order", auth, allow("CUSTOMER"), asyncRoute(async (req, res) => {
@@ -540,9 +587,21 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
         where: { id: booking.id },
         data: { status: "COMPLETED" }
       });
+      const activeBookings = await tx.booking.count({
+        where: {
+          slotId: booking.slotId,
+          id: { not: booking.id },
+          status: { notIn: ["COMPLETED", "CANCELLED"] }
+        }
+      });
       await tx.parkingSlot.update({
         where: { id: booking.slotId },
-        data: { status: "AVAILABLE" }
+        data: { status: activeBookings ? "OCCUPIED" : "AVAILABLE" }
+      });
+    } else {
+      await tx.parkingSlot.update({
+        where: { id: booking.slotId },
+        data: { status: "OCCUPIED" }
       });
     }
   });

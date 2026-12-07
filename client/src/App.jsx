@@ -87,7 +87,7 @@ const money = (amount) =>
 
 const WALKIN_VEHICLE_CATEGORIES = {
   HATCHBACK_SEDAN: { label: "Hatchback/Sedan", hourlyRate: 40, apiType: "CAR" },
-  SUV: { label: "SUV", hourlyRate: 60, apiType: "SUV" },
+  SUV: { label: "SUV", hourlyRate: 60, apiType: "CAR" },
   LUXURY_SPORTS: { label: "Luxury/Sports Car", hourlyRate: 100, apiType: "CAR" },
   EV: { label: "EV", hourlyRate: 80, apiType: "CAR" }
 };
@@ -319,7 +319,7 @@ export default function App() {
   });
 
   const [newSlot, setNewSlot] = useState({
-    slotNumber: "", floor: 1, vehicleType: "CAR", pricePerHour: 5000
+    slotNumber: "", floor: 1, vehicleType: "CAR", pricePerHour: 50
   });
 
   const [scanResult, setScanResult] = useState(null);
@@ -786,15 +786,31 @@ export default function App() {
     }
   }
 
+  async function releaseSlot(slotId, slotNumber, vehicleNumber = "") {
+    setLoading(true);
+    setMessage("");
+    try {
+      await request(`/admin/slots/${slotId}/release`, { method: "POST" });
+      saveWalkins(walkinEntries.map(item =>
+        item.slotId === slotId && item.status !== "COMPLETED" && item.status !== "CANCELLED"
+          ? { ...item, status: "COMPLETED" }
+          : item
+      ));
+      setMessage(
+        vehicleNumber
+          ? `Car ${vehicleNumber} checked out. Slot ${slotNumber} is now AVAILABLE.`
+          : `Slot ${slotNumber} is now AVAILABLE.`
+      );
+      await loadData();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   function releaseWalkinSlot(entry) {
-    const updated = walkinEntries.map(item =>
-      item.id === entry.id ? { ...item, status: "COMPLETED" } : item
-    );
-    saveWalkins(updated);
-    setSlots(prev =>
-      prev.map(s => (s.id === entry.slotId ? { ...s, status: "AVAILABLE" } : s))
-    );
-    setMessage(`Car ${entry.vehicleNumber} checked out. Slot ${entry.slot?.slotNumber} is now AVAILABLE.`);
+    return releaseSlot(entry.slotId, entry.slot?.slotNumber || "—", entry.vehicleNumber);
   }
 
   async function pay(booking) {
@@ -1086,13 +1102,13 @@ export default function App() {
         body: JSON.stringify({
           ...newSlot,
           floor: Number(newSlot.floor),
-          pricePerHour: Number(newSlot.pricePerHour)
+          pricePerHour: Math.round(Number(newSlot.pricePerHour) * 100)
         })
       });
 
       setMessage("New parking slot added.");
       setNewSlot({
-        slotNumber: "", floor: 1, vehicleType: "CAR", pricePerHour: 5000
+        slotNumber: "", floor: 1, vehicleType: "CAR", pricePerHour: 50
       });
       loadData();
     } catch (error) {
@@ -2009,9 +2025,10 @@ export default function App() {
                     b => (b.slotId === s.id || b.slot?.id === s.id || b.slot?.slotNumber === s.slotNumber) &&
                       b.status !== "COMPLETED" && b.status !== "CANCELLED"
                   );
+                  const slotStatus = parked || s.status === "BOOKED" ? "OCCUPIED" : s.status;
 
                   return (
-                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id} style={{ "--stagger-delay": `${index * 45}ms` }}>
+                    <div className={`slot-tile ${slotStatus.toLowerCase()}`} key={s.id} style={{ "--stagger-delay": `${index * 45}ms` }}>
                       <ParkingSquare size={22} />
                       <b>{s.slotNumber}</b>
                       <small>{s.vehicleType} · Floor {s.floor}</small>
@@ -2021,7 +2038,17 @@ export default function App() {
                           {parked.phone && <small>Ph: {parked.phone}</small>}
                         </>
                       )}
-                      <span className={`status status-${s.status.toLowerCase()}`}>{s.status}</span>
+                      <span className={`status status-${slotStatus.toLowerCase()}`}>{slotStatus}</span>
+                      {slotStatus === "OCCUPIED" && user.role === "ADMIN" && (
+                        <button
+                          type="button"
+                          className="small-btn"
+                          disabled={loading}
+                          onClick={() => releaseSlot(s.id, s.slotNumber, parked?.vehicleNumber || "")}
+                        >
+                          Release / Free Slot
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -2220,8 +2247,8 @@ export default function App() {
               <form onSubmit={createSlot} className="form-grid">
                 <div><label>Slot number</label><input required placeholder="A21" value={newSlot.slotNumber} onChange={e => setNewSlot({ ...newSlot, slotNumber: e.target.value })} /></div>
                 <div><label>Floor</label><input required type="number" min="1" value={newSlot.floor} onChange={e => setNewSlot({ ...newSlot, floor: e.target.value })} /></div>
-                <div><label>Vehicle type</label><select value={newSlot.vehicleType} onChange={e => setNewSlot({ ...newSlot, vehicleType: e.target.value })}><option value="CAR">Car</option><option value="BIKE">Bike</option><option value="SUV">SUV</option></select></div>
-                <div><label>Price per hour (paise)</label><input required type="number" min="100" value={newSlot.pricePerHour} onChange={e => setNewSlot({ ...newSlot, pricePerHour: e.target.value })} /></div>
+                <div><label>Vehicle type</label><select value={newSlot.vehicleType} onChange={e => setNewSlot({ ...newSlot, vehicleType: e.target.value })}><option value="CAR">Car</option><option value="BIKE">Bike</option></select></div>
+                <div><label>Price per hour (₹)</label><input required type="number" min="1" value={newSlot.pricePerHour} onChange={e => setNewSlot({ ...newSlot, pricePerHour: e.target.value })} /></div>
                 <div className="form-action"><button type="submit" className="primary-btn"><Plus size={18} /> Add Slot</button></div>
               </form>
             </div>
@@ -2233,9 +2260,10 @@ export default function App() {
                     b => (b.slotId === s.id || b.slot?.id === s.id || b.slot?.slotNumber === s.slotNumber) &&
                       b.status !== "COMPLETED" && b.status !== "CANCELLED"
                   );
+                  const slotStatus = parked || s.status === "BOOKED" ? "OCCUPIED" : s.status;
 
                   return (
-                    <div className={`slot-tile ${s.status.toLowerCase()}`} key={s.id} style={{ "--stagger-delay": `${index * 45}ms` }}>
+                    <div className={`slot-tile ${slotStatus.toLowerCase()}`} key={s.id} style={{ "--stagger-delay": `${index * 45}ms` }}>
                       <ParkingSquare size={22} />
                       <b>{s.slotNumber}</b>
                       <small>{s.vehicleType} · Floor {s.floor}</small>
@@ -2245,7 +2273,17 @@ export default function App() {
                           {parked.phone && <small>Ph: {parked.phone}</small>}
                         </>
                       )}
-                      <span className={`status status-${s.status.toLowerCase()}`}>{s.status}</span>
+                      <span className={`status status-${slotStatus.toLowerCase()}`}>{slotStatus}</span>
+                      {slotStatus === "OCCUPIED" && (
+                        <button
+                          type="button"
+                          className="small-btn"
+                          disabled={loading}
+                          onClick={() => releaseSlot(s.id, s.slotNumber, parked?.vehicleNumber || "")}
+                        >
+                          Release / Free Slot
+                        </button>
+                      )}
                     </div>
                   );
                 })}

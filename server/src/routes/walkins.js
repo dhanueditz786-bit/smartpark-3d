@@ -38,9 +38,18 @@ router.post("/", auth, allow("ADMIN"), asyncRoute(async (req, res) => {
   }
 
   const booking = await prisma.$transaction(async (tx) => {
+    const activeBooking = await tx.booking.findFirst({
+      where: {
+        slotId: data.slotId,
+        status: { notIn: ["COMPLETED", "CANCELLED"] }
+      },
+      select: { id: true }
+    });
+    if (activeBooking) return null;
+
     const claimedSlot = await tx.parkingSlot.updateMany({
       where: { id: data.slotId, status: "AVAILABLE", vehicleType: data.vehicleType },
-      data: { status: "BOOKED" }
+      data: { status: "OCCUPIED" }
     });
     if (claimedSlot.count !== 1) {
       return null;
