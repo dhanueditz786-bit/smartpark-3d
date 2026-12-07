@@ -691,14 +691,23 @@ app.post("/api/payments/razorpay/verify", auth, allow("CUSTOMER"), asyncRoute(as
 }));
 
 app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(async (req, res) => {
-  const { qrToken, action } = req.body;
+  const { qrToken: rawTicketCode, action } = req.body;
+  const ticketCode = typeof rawTicketCode === "string" ? rawTicketCode.trim() : "";
 
   if (!["CHECK_IN", "CHECK_OUT"].includes(action)) {
     return res.status(400).json({ message: "Invalid scan action" });
   }
+  if (!ticketCode) {
+    return res.status(400).json({ message: "Enter a QR token or booking code." });
+  }
 
-  const booking = await prisma.booking.findUnique({
-    where: { qrToken },
+  const booking = await prisma.booking.findFirst({
+    where: {
+      OR: [
+        { qrToken: ticketCode.toLowerCase() },
+        { bookingCode: ticketCode.toUpperCase() }
+      ]
+    },
     include: { user: true, slot: true, payment: true }
   });
 
@@ -712,8 +721,13 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
     vehicleNumber: booking.vehicleNumber,
     customer: booking.customerName || booking.user?.name || booking.customerPhone || "Customer",
     slot: booking.slot.slotNumber,
+    totalAmount: booking.totalAmount,
     paymentStatus: booking.payment?.status || "PENDING"
   };
+
+  if (booking.status !== "CONFIRMED") {
+    return res.status(400).json({ message: `This booking is ${booking.status.toLowerCase()} and cannot be scanned.` });
+  }
 
   if (booking.payment?.status === "PENDING_VERIFICATION") {
     return res.json({
@@ -723,12 +737,12 @@ app.post("/api/security/scan", auth, allow("ADMIN", "SECURITY"), asyncRoute(asyn
     });
   }
 
-  if (booking.status !== "CONFIRMED" || booking.payment?.status !== "PAID") {
+  if (booking.payment?.status !== "PAID") {
     return res.status(400).json({ message: "Invalid ticket or payment not confirmed" });
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.scanLog.create({ data: { qrToken, action } });
+    await tx.scanLog.create({ data: { qrToken: booking.qrToken, action } });
     if (action === "CHECK_OUT") {
       await tx.booking.update({
         where: { id: booking.id },

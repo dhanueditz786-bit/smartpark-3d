@@ -82,7 +82,11 @@ async function request(path, options = {}) {
   });
 
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || "The service is temporarily unavailable. Please try again.");
+  if (!response.ok) {
+    const error = new Error(data.message || `Request failed with HTTP ${response.status} (${response.statusText}).`);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -1237,6 +1241,10 @@ export default function App() {
     }
 
     try {
+      if (!localStorage.getItem("sp_token")) {
+        setMessage("Your Admin screen is open, but this browser has no SmartPark login token. Sign out and log in again before scanning.");
+        return;
+      }
       const result = await request("/security/scan", {
         method: "POST",
         body: JSON.stringify({
@@ -1248,7 +1256,17 @@ export default function App() {
       setMessage(result.message);
       await loadData();
     } catch (error) {
-      setMessage(error.message);
+      if (error.status === 401) {
+        setMessage(`Ticket verification was rejected (401): ${error.message}. The saved login token may be expired or invalid; log out and back in.`);
+      } else if (error.status === 403) {
+        setMessage(`Ticket verification is not permitted (403): ${error.message}`);
+      } else if (error.status === 404) {
+        setMessage(`Ticket verification endpoint was not found (404): ${error.message}`);
+      } else {
+        setMessage(error.status
+          ? `Ticket verification failed (${error.status}): ${error.message}`
+          : `Ticket verification could not reach the server: ${error.message}`);
+      }
     }
   }
 
@@ -2777,8 +2795,13 @@ export default function App() {
                 <p>Vehicle: {scanResult.booking.vehicleNumber}</p>
                 <p>Customer: {scanResult.booking.customer}</p>
                 <p>Slot: {scanResult.booking.slot}</p>
+                {scanResult.booking.totalAmount !== undefined && (
+                  <p>Amount: {money(scanResult.booking.totalAmount)}</p>
+                )}
                 {scanResult.booking.paymentStatus && (
-                  <p>Payment: {scanResult.booking.paymentStatus}</p>
+                  <p>Payment status: <span className={`status status-${scanResult.booking.paymentStatus.toLowerCase()}`}>
+                    {scanResult.booking.paymentStatus}
+                  </span></p>
                 )}
                 {scanResult.needsPaymentVerification && (
                   <button
